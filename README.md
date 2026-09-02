@@ -178,6 +178,11 @@ This is a clinic; losing a patient record is not an acceptable failure mode.
 - **Encrypted backups.** Backups are gzip-compressed and AES-GCM encrypted, with
   a SHA-256 checksum. `verify` re-opens an archive and confirms it is a valid,
   intact database *before* you rely on it.
+- **Housekeeping that actually runs.** A background scheduler drives scheduled
+  backups, stock-expiry sweeps, autosave pruning, stale-session cleanup and
+  audit pruning. Each job becomes due one interval after registration; a job
+  that has never run is tracked from the moment it was added, so it cannot sit
+  waiting on a timestamp only a successful run would ever write.
 - **Safe restore.** Restoring always takes a safety backup of the current
   database first, so a restore can itself be undone.
 - **Crash guard.** Unhandled exceptions are captured with a redacted environment
@@ -200,6 +205,11 @@ This is a clinic; losing a patient record is not an acceptable failure mode.
   values cannot be swapped between records.
 - **Passwords.** scrypt hashing (N=2¹⁴, r=8, p=1) with a 32-byte salt, plus
   strength checking, lockout after repeated failures and idle session timeout.
+- **Idle lock that actually locks.** An application-level event filter records
+  the last genuine keystroke, click or scroll, and the 15-second heartbeat
+  only resets the idle clock when one happened. A timer that touched the
+  session unconditionally would reset the clock itself, so an unattended
+  workstation would stay unlocked forever.
 - **Role-based access control.** **76 permissions** across **8 built-in roles**
   (`owner`, `admin`, `doctor`, `receptionist`, `pharmacist`, `lab`,
   `accountant`, `auditor`). Every service call checks a permission before it
@@ -315,7 +325,7 @@ src/shifa/
     i18n.py theme.py       translations, light/dark themes
     widgets/               reusable cards, forms, record tables
     modules/               the 13 lazily loaded modules
-tests/                     437 tests
+tests/                     445 tests
 ```
 
 ---
@@ -363,22 +373,22 @@ Latest audit run:
 ```
 environment   PASS  Python 3.11.2 | SQLite 3.40.1 | PySide6 6.11.2 | cryptography 50.0.1
 schema        PASS  49 tables, 49 indexes, 8 triggers, schema v1, wal journal
-boot          PASS  267.9 ms cold start (budget 2500 ms), tier=modest
-structure     PASS  17068 LOC | 13 lazy modules | 5 packages | 13 UI modules
+boot          PASS  266.2 ms cold start (budget 2500 ms), tier=modest
+structure     PASS  17125 LOC | 13 lazy modules | 5 packages | 13 UI modules
 resilience    PASS  backup verify/restore, autosave journal and crash guard all round-trip
-tests         PASS  437 passed in 80.58s (0:01:20), 75.7% coverage
-lint          WARN  253 finding(s)
-security      WARN  14268 LOC scanned | HIGH 0, MEDIUM 25, LOW 48
+tests         PASS  445 passed in 92.78s (0:01:32), 75.9% coverage
+lint          WARN  255 finding(s)
+security      WARN  14307 LOC scanned | HIGH 0, MEDIUM 25, LOW 48
 
 OVERALL: WARN
 ```
 
-- **437 tests pass**; 75.7% statement coverage.
+- **445 tests pass**; 75.9% statement coverage.
 - **No high-severity security findings.** All 25 medium findings are known and
   accepted for this design: `B608` ×20 (SQL strings assembled near a literal,
   every one parameterised), `B310` ×3 (`urllib` URL opens, all to a configured
   LAN host), `B104` ×2 (`0.0.0.0` binds, required for LAN auto-discovery).
-- The 253 lint findings are **all style-level** — the largest groups are
+- The 255 lint findings are **all style-level** — the largest groups are
   `SIM105` ×34, `ARG005` ×30, `S608`/`S110`/`ARG001` ×20 each. Every
   **correctness** rule is clean: `ruff check --select F,E9` reports
   *All checks passed!*

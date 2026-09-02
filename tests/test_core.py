@@ -394,6 +394,86 @@ def test_scheduler_runs_jobs_and_isolates_failures():
     assert describe["jobs"]["good"]["runs"] == 1
 
 
+def test_a_job_without_run_on_start_still_runs_once_its_interval_elapses():
+    """The default registration must not be permanently unreachable.
+
+    Job.due() returned run_on_start whenever last_run was 0.0, but last_run is
+    only assigned inside _run(), which only executes for jobs already deemed
+    due. A job registered the way bootstrap registers all five of them -
+    run_on_start defaulting to False - therefore never became due, never ran,
+    and never had last_run set: it was dead forever. Verified before the fix
+    that a 1s-interval job still had runs=0 after 3.5s of ticking.
+
+    Every existing scheduler test passed run_on_start=True, so the dead path
+    was the only one covered.
+    """
+    import time
+
+    scheduler = Scheduler(tick_sec=1)
+    ran: list[str] = []
+    scheduler.add("backup", lambda: ran.append("backup"), interval_sec=1)
+    assert ran == []
+
+    scheduler.start()
+    try:
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline and not ran:
+            time.sleep(0.1)
+    finally:
+        scheduler.stop()
+
+    assert ran, "a job with run_on_start=False must still run after one interval"
+    assert scheduler.describe()["jobs"]["backup"]["runs"] >= 1
+
+
+def test_a_long_interval_job_does_not_fire_early():
+    """Fixing the above must not make every job run immediately."""
+    import time
+
+    scheduler = Scheduler(tick_sec=1)
+    ran: list[str] = []
+    scheduler.add("nightly", lambda: ran.append("x"), interval_sec=600)
+    scheduler.start()
+    try:
+        time.sleep(2.5)
+    finally:
+        scheduler.stop()
+    assert ran == [], "a 600s job must not run within 2.5s of registration"
+
+
+def test_a_disabled_job_never_runs():
+    import time
+
+    scheduler = Scheduler(tick_sec=1)
+    ran: list[str] = []
+    scheduler.add("off", lambda: ran.append("x"), interval_sec=1, enabled=False)
+    scheduler.start()
+    try:
+        time.sleep(2.0)
+    finally:
+        scheduler.stop()
+    assert ran == []
+
+
+def test_the_jobs_bootstrap_registers_actually_become_due():
+    """Pin the real registration pattern, not an idealised one."""
+    import time
+
+    scheduler = Scheduler(tick_sec=10)
+    fired: list[str] = []
+    # Same shape as bootstrap: positional fn, interval_sec, no run_on_start.
+    for name in ("backup", "expire_stock", "autosave_prune", "stale_sessions",
+                 "audit_prune"):
+        scheduler.add(name, lambda n=name: fired.append(n), interval_sec=1)
+
+    now = time.monotonic()
+    assert all(not job.due(now) for job in scheduler._jobs.values()), \
+        "nothing is due the instant it is registered"
+    later = now + 2
+    assert all(job.due(later) for job in scheduler._jobs.values()), \
+        "every bootstrap-style job must become due once its interval elapses"
+
+
 # ---------------------------------------------------------------------------
 # lazy module loading - the core architectural requirement
 # ---------------------------------------------------------------------------

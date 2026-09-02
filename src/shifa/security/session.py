@@ -252,15 +252,24 @@ class SessionManager:
     def require(self, permission: str, *, what: str | None = None) -> None:
         self.rbac().require(permission, what=what)
 
-    def heartbeat(self) -> bool:
-        """Record activity. Returns False when the session has lapsed."""
+    def heartbeat(self, *, touch: bool = True) -> bool:
+        """Record activity. Returns False when the session has lapsed.
+
+        ``touch=False`` keeps the liveness bookkeeping (the expiry check and
+        the ``last_seen_at`` refresh) without resetting the idle clock. A
+        timer-driven heartbeat must pass ``touch=False`` unless the user has
+        genuinely interacted: touching unconditionally resets
+        ``last_activity`` from the timer itself, so ``idle_seconds()`` can
+        never reach the timeout and the idle lock never fires.
+        """
         with self._lock:
             if self._session is None:
                 return False
             if self._session.is_expired():
                 self.lock("idle timeout")
                 return False
-            self._session.touch()
+            if touch:
+                self._session.touch()
             try:
                 self.db.execute(
                     "UPDATE sessions SET last_seen_at=? WHERE id=?",

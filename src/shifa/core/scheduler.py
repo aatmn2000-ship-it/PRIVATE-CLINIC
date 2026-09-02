@@ -41,6 +41,7 @@ class Job:
     run_on_start: bool = False
     enabled: bool = True
     last_run: float = 0.0
+    added_at: float = field(default_factory=time.monotonic)
     runs: int = 0
     failures: int = 0
     last_message: str = ""
@@ -50,7 +51,14 @@ class Job:
         if not self.enabled:
             return False
         if self.last_run == 0.0:
-            return self.run_on_start
+            # Never run. run_on_start means "on the very first tick"; otherwise
+            # the first run is due one interval after registration.
+            #
+            # Returning run_on_start alone makes the job permanently
+            # unreachable: last_run is only assigned in _run(), which only
+            # executes for jobs already considered due, so the flag never
+            # clears and due() keeps returning False forever.
+            return self.run_on_start or (now_mono - self.added_at) >= self.interval_sec
         return (now_mono - self.last_run) >= self.interval_sec
 
 

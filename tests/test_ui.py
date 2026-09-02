@@ -337,6 +337,102 @@ def test_a_record_module_instantiates_against_a_real_context(qapp, clinic):
     module.shutdown()
 
 
+def test_the_idle_lock_actually_fires_when_nobody_is_at_the_keyboard(
+        qapp, clinic, tmp_path):
+    """An unattended workstation must lock.
+
+    ShellWindow._tick() called sessions.heartbeat() unconditionally on a 15s
+    timer, and heartbeat() calls touch(), which resets last_activity. The idle
+    clock was therefore reset by the timer itself: verified before the fix that
+    with idle_timeout_sec=2 and the heartbeat firing every 0.7s, idle_seconds()
+    stayed at 0.000 and the session never expired, no matter how long the user
+    was away. Without the heartbeat the same session expired correctly.
+    """
+    import time
+
+    from shifa.core.autosave import AutoSaveManager
+    from shifa.ui.shell import ShellWindow
+
+    clinic.sessions.idle_timeout_sec = 2
+    clinic.sessions.session.idle_timeout_sec = 2
+    window = ShellWindow(clinic.context,
+                         autosave=AutoSaveManager(tmp_path / "autosave", interval_sec=5))
+    try:
+        assert clinic.sessions.session.locked is False
+        # The heartbeat timer keeps firing while the user is away.
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline and not clinic.sessions.session.locked:
+            time.sleep(0.3)
+            window._tick()
+        assert clinic.sessions.session.locked is True, (
+            "the session must lock on its own when nobody is at the keyboard")
+    finally:
+        window.host.unload_all(force=True)
+        window.close()
+
+
+def test_genuine_input_keeps_the_session_alive(qapp, clinic, tmp_path):
+    """Real keystrokes must reset the idle clock, so work is never interrupted."""
+    import time
+
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+
+    from shifa.core.autosave import AutoSaveManager
+    from shifa.ui.shell import ShellWindow
+
+    clinic.sessions.idle_timeout_sec = 2
+    clinic.sessions.session.idle_timeout_sec = 2
+    window = ShellWindow(clinic.context,
+                         autosave=AutoSaveManager(tmp_path / "autosave", interval_sec=5))
+    try:
+        for _ in range(5):
+            time.sleep(0.3)
+            qapp.sendEvent(window, QKeyEvent(QEvent.KeyPress, 65, Qt.NoModifier, "a"))
+            window._tick()
+        assert clinic.sessions.session.locked is False
+        assert clinic.sessions.session.idle_seconds() < 2
+    finally:
+        window.host.unload_all(force=True)
+        window.close()
+
+
+def test_the_activity_filter_never_swallows_events(qapp, clinic, tmp_path):
+    """An event filter that returned True would break the whole interface."""
+    from PySide6.QtCore import QEvent, Qt
+    from PySide6.QtGui import QKeyEvent
+
+    from shifa.core.autosave import AutoSaveManager
+    from shifa.ui.shell import ShellWindow
+
+    window = ShellWindow(clinic.context,
+                         autosave=AutoSaveManager(tmp_path / "autosave", interval_sec=5))
+    try:
+        key = QKeyEvent(QEvent.KeyPress, 65, Qt.NoModifier, "a")
+        paint = QEvent(QEvent.Paint)
+        assert window.eventFilter(window, key) is False
+        assert window.eventFilter(window, paint) is False
+    finally:
+        window.host.unload_all(force=True)
+        window.close()
+
+
+def test_heartbeat_can_check_liveness_without_resetting_idle(clinic):
+    """The manager must be able to refresh state without touching the clock."""
+    import time
+
+    clinic.sessions.idle_timeout_sec = 60
+    session = clinic.sessions.session
+    assert clinic.sessions.heartbeat(touch=False) is True
+    before = session.idle_seconds()
+    time.sleep(0.2)
+    clinic.sessions.heartbeat(touch=False)
+    assert session.idle_seconds() > before, "touch=False must not reset the idle clock"
+
+    clinic.sessions.heartbeat(touch=True)
+    assert session.idle_seconds() < 0.1, "touch=True must reset it"
+
+
 def test_typing_into_a_form_starts_the_periodic_autosave(qapp, clinic, tmp_path):
     """Editing must be journaled every few seconds, not only on close.
 

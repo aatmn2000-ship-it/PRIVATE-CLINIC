@@ -252,7 +252,7 @@ class Bootstrap:
         if not backups.due_for_backup(settings.backup.interval_min):
             return {"skipped": True}
         info = backups.create(kind="full", trigger="scheduled")
-        return {"created": info.filename, "size_mb": info.size_mb,
+        return {"created": info.filename, "size_mb": info.as_dict()["size_mb"],
                 "verified": info.verified}
 
     @staticmethod

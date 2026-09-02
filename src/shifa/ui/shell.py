@@ -15,7 +15,7 @@ from __future__ import annotations
 import time
 from typing import Any
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEvent, Qt, QTimer
 from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QHBoxLayout,
@@ -52,6 +52,8 @@ class ShellWindow(QMainWindow):
         self.started_at = time.monotonic()
         self._nav_buttons: dict[str, Any] = {}
         self._nav_specs: dict[str, Any] = {}
+        self._last_input_at = time.monotonic()
+        self._last_heartbeat_at = self._last_input_at
         self._nav_group_labels: dict[str, QLabel] = {}
         self._status_widgets: dict[str, QLabel] = {}
 
@@ -258,6 +260,14 @@ class ShellWindow(QMainWindow):
 
     # ------------------------------------------------------------------
     def _start_heartbeats(self) -> None:
+        # Observe real input so the idle clock measures the user, not the timer.
+        from PySide6.QtWidgets import QApplication
+
+        application = QApplication.instance()
+        if application is not None:
+            application.installEventFilter(self)
+            self._watching_app = application
+
         self._heartbeat = QTimer(self)
         self._heartbeat.setInterval(15_000)
         self._heartbeat.timeout.connect(self._tick)
@@ -299,8 +309,35 @@ class ShellWindow(QMainWindow):
         visible = self.registry.visible(lambda p: rbac.can(p))
         return visible[0].id if visible else ""
 
+    #: Input events that prove somebody is actually at the keyboard.
+    _ACTIVITY_EVENTS = frozenset({
+        QEvent.KeyPress, QEvent.KeyRelease,
+        QEvent.MouseButtonPress, QEvent.MouseButtonRelease,
+        QEvent.MouseButtonDblClick, QEvent.Wheel, QEvent.TouchBegin,
+    })
+
+    def eventFilter(self, watched, event) -> bool:
+        """Note the time of the last real user interaction.
+
+        Never swallows the event - returning False keeps normal dispatch.
+        """
+        try:
+            if event.type() in self._ACTIVITY_EVENTS:
+                self._last_input_at = time.monotonic()
+        except Exception:
+            _LOG.debug("activity filter failed", exc_info=True)
+        return False
+
+    def _user_was_active(self) -> bool:
+        """True when the user interacted since the previous heartbeat."""
+        active = self._last_input_at > self._last_heartbeat_at
+        self._last_heartbeat_at = time.monotonic()
+        return active
+
     def _tick(self) -> None:
-        self.context.sessions.heartbeat()
+        # touch=False unless the user really did something, otherwise this
+        # timer resets the idle clock itself and the session never locks.
+        self.context.sessions.heartbeat(touch=self._user_was_active())
         self._update_status()
 
     def _check_idle(self) -> None:
@@ -355,6 +392,9 @@ class ShellWindow(QMainWindow):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         try:
+            watched = getattr(self, "_watching_app", None)
+            if watched is not None:
+                watched.removeEventFilter(self)
             if self.autosave:
                 flushed = self.autosave.stop()
                 _LOG.info("autosave flushed %d record(s) on exit", flushed)
