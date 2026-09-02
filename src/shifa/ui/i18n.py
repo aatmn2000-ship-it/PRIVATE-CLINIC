@@ -36,7 +36,105 @@ _URDU_FONTS: tuple[str, ...] = (
 )
 
 _TRANSLATIONS: dict[str, dict[str, str]] = {
-    "en": {},                    # English is the source language
+    # English is the source language: every key the interface can look up must
+    # exist here, otherwise tr() falls through to returning the raw key and the
+    # user sees "login.button" instead of "Sign in".
+    "en": {
+        # -- shell ------------------------------------------------------
+        "app.name": "Shifa Clinic Suite",
+        "app.tagline": "Dr. Noor Faraz Afridi",
+        "nav.overview": "Overview",
+        "nav.clinical": "Clinical",
+        "nav.finance": "Finance",
+        "nav.operations": "Administration",
+        "nav.system": "System",
+        "status.signed_in": "Signed in: {user}",
+        "status.module": "Module: {module}",
+        "status.online": "Connected to server",
+        "status.offline": "Offline",
+        "status.server": "This computer is the server",
+        "status.clients": "Clients: {count}",
+        "status.autosave": "Auto-save: {seconds}s",
+        "status.backup": "Last backup: {when}",
+        # -- common actions --------------------------------------------
+        "action.new": "New",
+        "action.save": "Save",
+        "action.cancel": "Cancel",
+        "action.delete": "Delete",
+        "action.edit": "Edit",
+        "action.search": "Search",
+        "action.refresh": "Refresh",
+        "action.print": "Print",
+        "action.export": "Export",
+        "action.close": "Close",
+        "action.ok": "OK",
+        "action.yes": "Yes",
+        "action.no": "No",
+        "action.back": "Back",
+        "action.next": "Next",
+        "action.previous": "Previous",
+        "action.confirm": "Confirm",
+        "action.lock": "Lock",
+        "action.unlock": "Unlock",
+        "action.sign_out": "Sign out",
+        # -- login ------------------------------------------------------
+        "login.title": "Sign in",
+        "login.username": "Username",
+        "login.password": "Password",
+        "login.button": "Sign in",
+        "login.locked": "This account is temporarily locked. Please try again later.",
+        "login.failed": "Incorrect username or password.",
+        "login.welcome": "Welcome back, {name}",
+        # -- modules ----------------------------------------------------
+        "module.dashboard": "Dashboard",
+        "module.patients": "Patients",
+        "module.appointments": "Appointments",
+        "module.clinical": "Consultations",
+        "module.billing": "Billing",
+        "module.pharmacy": "Pharmacy",
+        "module.lab": "Laboratory",
+        "module.accounts": "Accounts",
+        "module.staff": "Staff & Payroll",
+        "module.reports": "Reports",
+        "module.audit": "Audit trail",
+        "module.backup": "Backup & Recovery",
+        "module.settings": "Settings",
+        # -- dashboard --------------------------------------------------
+        "dash.today": "Today",
+        "dash.patients": "Patients today",
+        "dash.appointments": "Appointments today",
+        "dash.queue": "OPD queue",
+        "dash.revenue": "Revenue today",
+        "dash.outstanding": "Outstanding",
+        "dash.low_stock": "Low stock items",
+        "dash.expiring": "Expiring within 120 days",
+        "dash.alerts": "Alerts",
+        # -- tables -----------------------------------------------------
+        "table.rows": "{start}\u2013{end} of {total}",
+        "table.page": "Page {page} of {pages}",
+        "table.empty": "No records found.",
+        "table.confirm_delete": "Delete this record? This cannot be undone.",
+        # -- settings ---------------------------------------------------
+        "settings.language": "Language",
+        "settings.theme": "Theme",
+        "settings.autosave": "Auto-save every (seconds)",
+        "settings.backup": "Backups",
+        "settings.network": "Network",
+        "settings.users": "Users & roles",
+        "settings.diagnostics": "Diagnostics",
+        # -- backup -----------------------------------------------------
+        "backup.create": "Create backup",
+        "backup.restore": "Restore from backup",
+        "backup.verify": "Verify",
+        "backup.warning": "Restoring replaces the current database. A safety "
+                          "backup is taken first.",
+        # -- errors -----------------------------------------------------
+        "error.title": "Something went wrong",
+        "error.unexpected": "An unexpected error occurred. The details have been "
+                            "written to the log.",
+        "error.permission": "Your role is not allowed to do this.",
+        "error.network": "Cannot reach the clinic server.",
+    },
     "ur": {
         # -- shell ------------------------------------------------------
         "app.name": "شفہ کلینک سوٹ",

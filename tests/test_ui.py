@@ -32,10 +32,81 @@ def test_the_catalogue_covers_both_languages():
 
 
 def test_english_is_the_source_language():
-    """English keys are the source of truth, so they resolve to themselves."""
+    """English is the source of truth, so it must carry real text for every key.
+
+    "Source of truth" means the English catalogue is complete - not that
+    English lookups resolve to the key itself. With an empty ``en`` table
+    ``tr()`` falls through to returning the key, and the whole interface
+    showed dotted names like "login.button" instead of "Sign in".
+    """
     translator = Translator()
     translator.set_language("en")
-    assert translator.tr("app.name") == "app.name"
+
+    assert translator.tr("app.name") == "Shifa Clinic Suite"
+    assert translator.tr("login.button") == "Sign in"
+    # No key may resolve to its own name in English.
+    for key in translator.coverage()["en"]["missing"]:
+        assert translator.tr(key) != key, f"{key} has no English text"
+
+
+def test_every_key_used_in_the_source_has_text_in_both_languages():
+    """Scan the real source for lookups and check each key is defined.
+
+    This is the guard that was missing: nothing tied the keys the interface
+    actually asks for to the catalogues, so a key could be deleted from - or
+    never added to - one language and every test still passed while the user
+    stared at the raw key.
+    """
+    import ast
+    from pathlib import Path
+
+    import shifa.ui.i18n as i18n
+    from shifa.core.lazy import BUILTIN_MODULES
+
+    root = Path(i18n.__file__).resolve().parent
+    # Static tr("literal.key") plus interpolated tr(f"nav.{group}").
+    static: set[str] = set()
+    dynamic_prefixes: set[str] = set()
+    for path in root.rglob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+                    and node.func.attr == "tr" and node.args):
+                continue
+            first = node.args[0]
+            if isinstance(first, ast.Constant) and isinstance(first.value, str):
+                static.add(first.value)
+            elif isinstance(first, ast.JoinedStr):
+                head = first.values[0]
+                if isinstance(head, ast.Constant) and isinstance(head.value, str):
+                    dynamic_prefixes.add(head.value)
+
+    assert static, "the scan found no tr() lookups at all - is it looking in the right place?"
+
+    # Every sidebar group is rendered through nav.{group}.
+    expected = set(static)
+    for prefix in dynamic_prefixes:
+        if prefix == "nav.":
+            expected |= {f"nav.{spec.group}" for spec in BUILTIN_MODULES}
+
+    for language in ("en", "ur"):
+        table = i18n._TRANSLATIONS[language]
+        missing = sorted(key for key in expected if key not in table)
+        assert not missing, f"missing from the {language} catalogue: {missing}"
+
+
+def test_both_catalogues_agree_on_placeholders():
+    """A key whose format fields differ per language raises or drops text."""
+    import re
+
+    import shifa.ui.i18n as i18n
+
+    en, ur = i18n._TRANSLATIONS["en"], i18n._TRANSLATIONS["ur"]
+    assert en, "the English catalogue must not be empty"
+    assert set(en) == set(ur), "the two catalogues must define the same keys"
+    for key in en:
+        assert set(re.findall(r"{(\w+)}", en[key])) == \
+            set(re.findall(r"{(\w+)}", ur[key])), f"placeholder mismatch on {key}"
 
 
 def test_urdu_switches_to_right_to_left():
