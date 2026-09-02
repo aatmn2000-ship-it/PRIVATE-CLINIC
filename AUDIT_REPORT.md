@@ -1,6 +1,6 @@
 # Clinic Management System - Audit Report
 
-Generated 2026-09-02 20:53 UTC on Linux-6.1.158+-x86_64-with-glibc2.36
+Generated 2026-09-02 21:19 UTC on Linux-6.1.158+-x86_64-with-glibc2.36
 
 **Overall: WARN** - 6 passed, 2 warnings, 0 failed, 0 skipped.
 
@@ -8,14 +8,14 @@ Generated 2026-09-02 20:53 UTC on Linux-6.1.158+-x86_64-with-glibc2.36
 
 | Check | Status | Result | Time |
 | --- | --- | --- | --- |
-| environment | PASS | Python 3.11.2 \| SQLite 3.40.1 \| PySide6 6.11.2 \| cryptography 50.0.1 | 0.07s |
-| schema | PASS | 49 tables, 49 indexes, 8 triggers, schema v1, wal journal | 0.08s |
-| boot | PASS | 262.8 ms cold start (budget 2500 ms), tier=modest | 0.21s |
-| structure | PASS | 17211 LOC \| 13 lazy modules \| 5 packages \| 13 UI modules | 0.05s |
+| environment | PASS | Python 3.11.2 \| SQLite 3.40.1 \| PySide6 6.11.2 \| cryptography 50.0.1 | 0.06s |
+| schema | PASS | 49 tables, 49 indexes, 8 triggers, schema v1, wal journal | 0.09s |
+| boot | PASS | 251.9 ms cold start (budget 2500 ms), tier=modest | 0.21s |
+| structure | PASS | 17211 LOC \| 13 lazy modules \| 5 packages \| 13 UI modules | 0.06s |
 | resilience | PASS | backup verify/restore, autosave journal and crash guard all round-trip | 0.13s |
-| tests | PASS | 454 passed in 99.57s (0:01:39), 77.0% coverage | 100.34s |
-| lint | WARN | 262 finding(s) | 0.06s |
-| security | WARN | 14376 LOC scanned \| HIGH 0, MEDIUM 25, LOW 49 | 1.85s |
+| tests | PASS | 455 passed in 98.98s (0:01:38), 79.8% coverage | 99.73s |
+| lint | WARN | 266 finding(s) | 0.07s |
+| security | WARN | 14376 LOC scanned \| HIGH 0, MEDIUM 25, LOW 49 | 1.87s |
 
 ## Detail
 
@@ -51,12 +51,12 @@ Python 3.11.2 \| SQLite 3.40.1 \| PySide6 6.11.2 \| cryptography 50.0.1
 
 ### boot - PASS
 
-262.8 ms cold start (budget 2500 ms), tier=modest
+251.9 ms cold start (budget 2500 ms), tier=modest
 
 | Metric | Value |
 | --- | --- |
-| timings | environment=11.1, logging=0.0, crash_guard=60.3, database=40.5, services=11.9, resilience=5.4, scheduler=0.0, network=0.0, total=133.6 |
-| total_ms | 262.8 |
+| timings | environment=11.7, logging=0.0, crash_guard=54.3, database=40.0, services=12.2, resilience=5.4, scheduler=0.0, network=0.0, total=128.3 |
+| total_ms | 251.9 |
 | first_run | True |
 | safe_mode | False |
 | tier | modest |
@@ -88,23 +88,23 @@ backup verify/restore, autosave journal and crash guard all round-trip
 
 ### tests - PASS
 
-454 passed in 99.57s (0:01:39), 77.0% coverage
+455 passed in 98.98s (0:01:38), 79.8% coverage
 
 | Metric | Value |
 | --- | --- |
-| coverage_pct | 77.0 |
-| passed | 454 |
+| coverage_pct | 79.8 |
+| passed | 455 |
 | failed | 0 |
 | errors | 0 |
 
 ### lint - WARN
 
-262 finding(s)
+266 finding(s)
 
 | Metric | Value |
 | --- | --- |
-| total | 262 |
-| by_rule | ARG001=60, ARG005=45, SIM105=34, S608=20, S110=20, RUF001=10, PT018=9, T201=8, PTH105=5, PT006=4, B017=3, SIM102=3, SIM118=3, PT011=3, S112=3, RUF046=3, RUF100=3, RUF005=2, UP017=2, S104=2 |
+| total | 266 |
+| by_rule | ARG001=63, ARG005=46, SIM105=34, S608=20, S110=20, RUF001=10, PT018=9, T201=8, PTH105=5, PT006=4, B017=3, SIM102=3, SIM118=3, PT011=3, S112=3, RUF046=3, RUF100=3, RUF005=2, UP017=2, S104=2 |
 
 ### security - WARN
 

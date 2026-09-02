@@ -558,6 +558,84 @@ def test_first_run_reports_why_a_weak_password_was_refused(
     assert fresh_install.db.query("SELECT COUNT(*) AS n FROM users")[0]["n"] == 0
 
 
+def test_the_whole_application_launches_to_a_usable_window(qapp, tmp_path, monkeypatch):
+    """Boot the real launcher: first run, sign-in, shell, dashboard.
+
+    ui/app.py had no coverage at all, so every stage of start-up was only ever
+    exercised in isolation. This drives launch() itself, stubbing the three
+    things that block offscreen: the first-run dialog, the login dialog, and
+    the event loop. Everything else - bootstrap, migrations, vault, roles,
+    owner creation, session, shell, lazy module load - runs for real.
+    """
+    from PySide6.QtWidgets import QApplication, QDialog, QLineEdit, QPushButton
+
+    from shifa.ui import login as login_module
+    from shifa.ui.app import launch
+    from shifa.ui.shell import ShellWindow
+
+    def first_run_exec(self):
+        fields = self.findChildren(QLineEdit)
+        assert fields[0].text() == "dr.noor"
+        fields[3].setText("Sh1fa-Cl1nic!Owner")
+        fields[4].setText("Sh1fa-Cl1nic!Owner")
+        self.findChildren(QPushButton)[0].click()
+        return 1
+
+    monkeypatch.setattr(QDialog, "exec", first_run_exec)
+    monkeypatch.setattr(
+        login_module.LoginDialog, "ask",
+        staticmethod(lambda context, parent=None:
+                     context.sessions.login("dr.noor", "Sh1fa-Cl1nic!Owner")))
+
+    live: dict = {}
+    real_exec = QApplication.exec
+
+    # Earlier tests leave closed ShellWindows in the top-level list, so the
+    # window belonging to *this* launch has to be identified by difference -
+    # picking "the last ShellWindow" silently inspects a stale one.
+    pre_existing = {
+        id(w) for w in qapp.topLevelWidgets() if isinstance(w, ShellWindow)
+    }
+
+    def quitting_exec(*_a, **_k):
+        def inspect_and_quit():
+            # Capture state while the loop is running; after launch() returns,
+            # _shutdown() has already torn the window down.
+            for widget in qapp.topLevelWidgets():
+                if not isinstance(widget, ShellWindow):
+                    continue
+                if id(widget) in pre_existing:
+                    continue
+                live["visible"] = widget.isVisible()
+                live["title"] = widget.windowTitle()
+                live["nav"] = len(widget._nav_buttons)
+                live["current"] = widget.host.current
+                live["loaded"] = list(widget.host._loaded)
+                live["user"] = widget._status_widgets["user"].text()
+                live["autosave"] = widget._status_widgets["autosave"].text()
+                live["direction"] = widget.layoutDirection()
+            qapp.quit()
+
+        from PySide6.QtCore import QTimer
+
+        QTimer.singleShot(1500, inspect_and_quit)
+        return real_exec(*_a, **_k)
+
+    monkeypatch.setattr(QApplication, "exec", staticmethod(quitting_exec))
+
+    code = launch(["--no-splash"], data_root=tmp_path)
+
+    assert code == 0
+    assert live, "launch() never produced a ShellWindow"
+    assert live.get("visible") is True
+    assert live["nav"] == 13, "every module must be reachable from the rail"
+    # The home section opened, and lazily - only it is resident.
+    assert live["current"] == "dashboard"
+    assert live["loaded"] == ["dashboard"]
+    assert "Dr. Noor Faraz Afridi" in live["user"]
+    assert "Auto-save" in live["autosave"]
+
+
 def test_the_entity_to_module_map_reaches_the_right_screen():
     """The journal stores a *service* name, which is not the module id.
 
@@ -650,6 +728,20 @@ def test_declining_recovery_discards_the_drafts(qapp, clinic, tmp_path, monkeypa
         window.close()
 
 
+def _journal_draft(module, manager) -> None:
+    """Write the in-progress form to the journal, deterministically.
+
+    These tests are about the entry being *retired* on save or delete, not
+    about the periodic timer firing - that is covered by
+    test_typing_into_a_form_starts_the_periodic_autosave. Waiting on the wall
+    clock here made them flaky under load, because the entry then sometimes had
+    not been written yet.
+    """
+    module._autosave_now()          # exactly what the module's QTimer invokes
+    manager.flush()
+    assert manager.pending_recovery(), "precondition: the draft must be journaled"
+
+
 def test_a_successful_save_clears_its_autosave_journal_entry(qapp, clinic, tmp_path):
     """Saving must retire the draft, not leave it behind.
 
@@ -659,7 +751,6 @@ def test_a_successful_save_clears_its_autosave_journal_entry(qapp, clinic, tmp_p
     recover a record the user had already saved, and accepting would have
     overwritten the stored row with the older draft.
     """
-    import time
 
     from shifa.core.autosave import AutoSaveManager
     from shifa.core.lazy import ModuleRegistry
@@ -676,11 +767,7 @@ def test_a_successful_save_clears_its_autosave_journal_entry(qapp, clinic, tmp_p
         gender = module.form.editors["gender"].widget
         gender.setCurrentIndex(gender.findData("female"))
 
-        deadline = time.monotonic() + 8
-        while time.monotonic() < deadline and not manager.pending_recovery():
-            qapp.processEvents()
-            time.sleep(0.05)
-        assert manager.pending_recovery(), "precondition: the draft must be journaled"
+        _journal_draft(module, manager)
 
         module.save()
         assert module.current_id is not None, "the save must actually succeed"
@@ -698,7 +785,6 @@ def test_a_successful_save_clears_its_autosave_journal_entry(qapp, clinic, tmp_p
 
 def test_a_failed_save_keeps_the_autosave_journal_entry(qapp, clinic, tmp_path):
     """A rejected save must not throw the draft away."""
-    import time
 
     from shifa.core.autosave import AutoSaveManager
     from shifa.core.lazy import ModuleRegistry
@@ -714,11 +800,7 @@ def test_a_failed_save_keeps_the_autosave_journal_entry(qapp, clinic, tmp_path):
         # last_name only: first_name is required, so the save is rejected.
         module.form.editors["last_name"].widget.setText("Khan")
 
-        deadline = time.monotonic() + 8
-        while time.monotonic() < deadline and not manager.pending_recovery():
-            qapp.processEvents()
-            time.sleep(0.05)
-        assert manager.pending_recovery(), "precondition: the draft must be journaled"
+        _journal_draft(module, manager)
 
         module.save()
         assert module.current_id is None, "the save must have been rejected"
@@ -733,7 +815,6 @@ def test_a_failed_save_keeps_the_autosave_journal_entry(qapp, clinic, tmp_path):
 def test_deleting_a_record_clears_its_autosave_journal_entry(
         qapp, clinic, tmp_path, monkeypatch):
     """Otherwise recovery offers to resurrect a record the user deleted."""
-    import time
 
     from PySide6.QtWidgets import QMessageBox
 
@@ -751,22 +832,14 @@ def test_deleting_a_record_clears_its_autosave_journal_entry(
         module.form.editors["first_name"].widget.setText("Ayesha")
         gender = module.form.editors["gender"].widget
         gender.setCurrentIndex(gender.findData("female"))
-
-        deadline = time.monotonic() + 8
-        while time.monotonic() < deadline and not manager.pending_recovery():
-            qapp.processEvents()
-            time.sleep(0.05)
+        _journal_draft(module, manager)
 
         module.save()
         assert module.current_id is not None
 
         # Re-draft and journal against the now-real id, then delete it.
         module.form.editors["last_name"].widget.setText("Khan")
-        deadline = time.monotonic() + 8
-        while time.monotonic() < deadline and not manager.pending_recovery():
-            qapp.processEvents()
-            time.sleep(0.05)
-        assert manager.pending_recovery(), "precondition: the edit must be journaled"
+        _journal_draft(module, manager)
 
         # QMessageBox.question() would block forever offscreen.
         monkeypatch.setattr(QMessageBox, "question",
