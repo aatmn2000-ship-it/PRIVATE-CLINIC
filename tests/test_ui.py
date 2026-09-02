@@ -433,6 +433,131 @@ def test_heartbeat_can_check_liveness_without_resetting_idle(clinic):
     assert session.idle_seconds() < 0.1, "touch=True must reset it"
 
 
+@pytest.fixture
+def fresh_install(tmp_root):
+    """A wired-up clinic with NO owner account - a true first-run state.
+
+    The conftest Clinic helper calls bootstrap_installation() itself, so
+    anonymous_clinic already has an owner. bootstrap_installation() is
+    idempotent and skips password validation when an owner exists, so testing
+    first-run against that fixture exercises nothing.
+    """
+    from shifa.config import load_settings
+    from shifa.core.database import Database
+    from shifa.core.migrations import migrate
+    from shifa.security.audit import AuditTrail
+    from shifa.security.keyvault import KeyVault
+    from shifa.security.session import SessionManager
+    from shifa.services.app_context import AppContext
+
+    settings = load_settings(tmp_root)
+    vault = KeyVault(settings.paths.vault)
+    vault.open()
+    db = Database(settings.paths.database)
+    migrate(db.connection)
+    audit = AuditTrail(db)
+    sessions = SessionManager(db, audit)
+    context = AppContext(db, settings, vault, sessions=sessions)
+    context.audit = audit
+    context.service_context.audit = audit
+    yield type("Fresh", (), {"db": db, "sessions": sessions, "context": context,
+                             "settings": settings})()
+    db.close()
+
+
+def test_first_run_creates_the_owner_account(qapp, fresh_install, monkeypatch):
+    """The very first screen of a new installation must actually work.
+
+    Nothing covered _first_run(), and it is the only way an owner account ever
+    comes into existence. QDialog.exec() is stubbed to type into the real
+    fields and click the real button, so submit() runs for real.
+    """
+    from PySide6.QtWidgets import QDialog, QLineEdit, QPushButton
+
+    from shifa.ui.app import _first_run
+
+    seen: dict[str, str] = {}
+
+    def fake_exec(self):
+        fields = self.findChildren(QLineEdit)
+        seen["username"] = fields[0].text()
+        seen["name"] = fields[1].text()
+        seen["clinic"] = fields[2].text()
+        fields[3].setText("Sh1fa-Cl1nic!Owner")
+        fields[4].setText("Sh1fa-Cl1nic!Owner")
+        self.findChildren(QPushButton)[0].click()
+        return 1
+
+    monkeypatch.setattr(QDialog, "exec", fake_exec)
+    result = type("R", (), {"context": fresh_install.context})()
+
+    assert _first_run(qapp, result) is True
+
+    # The prefilled identity is the clinic owner.
+    assert seen["username"] == "dr.noor"
+    assert seen["name"] == "Dr. Noor Faraz Afridi"
+
+    row = fresh_install.db.query(
+        "SELECT username, display_name FROM users ORDER BY id LIMIT 1")[0]
+    assert row["username"] == "dr.noor"
+    assert row["display_name"] == "Dr. Noor Faraz Afridi"
+
+    session = fresh_install.sessions.login("dr.noor", "Sh1fa-Cl1nic!Owner")
+    assert session.user.username == "dr.noor"
+
+
+def test_first_run_refuses_mismatched_passwords(qapp, fresh_install, monkeypatch):
+    from PySide6.QtWidgets import QDialog, QLabel, QLineEdit, QPushButton
+
+    from shifa.ui.app import _first_run
+
+    status_text: dict[str, str] = {}
+
+    def fake_exec(self):
+        fields = self.findChildren(QLineEdit)
+        fields[3].setText("Sh1fa-Cl1nic!Owner")
+        fields[4].setText("a-completely-different-password")
+        self.findChildren(QPushButton)[0].click()
+        status_text["last"] = self.findChildren(QLabel)[-1].text()
+        return 0
+
+    monkeypatch.setattr(QDialog, "exec", fake_exec)
+    result = type("R", (), {"context": fresh_install.context})()
+
+    assert _first_run(qapp, result) is False
+    assert "do not match" in status_text["last"]
+    assert fresh_install.db.query("SELECT COUNT(*) AS n FROM users")[0]["n"] == 0
+
+
+def test_first_run_reports_why_a_weak_password_was_refused(
+        qapp, fresh_install, monkeypatch):
+    """The message must say what is wrong - this dialog has no field to point at."""
+    from PySide6.QtWidgets import QDialog, QLabel, QLineEdit, QPushButton
+
+    from shifa.ui.app import _first_run
+
+    status_text: dict[str, str] = {}
+
+    def fake_exec(self):
+        fields = self.findChildren(QLineEdit)
+        fields[3].setText("123")
+        fields[4].setText("123")
+        self.findChildren(QPushButton)[0].click()
+        status_text["last"] = self.findChildren(QLabel)[-1].text()
+        return 0
+
+    monkeypatch.setattr(QDialog, "exec", fake_exec)
+    result = type("R", (), {"context": fresh_install.context})()
+
+    assert _first_run(qapp, result) is False
+    message = status_text["last"]
+    assert message, "the user must be told something"
+    assert "password" in message.lower(), message
+    assert "correct the highlighted" not in message.lower(), (
+        "a generic form message is useless on a dialog with no highlighted fields")
+    assert fresh_install.db.query("SELECT COUNT(*) AS n FROM users")[0]["n"] == 0
+
+
 def test_the_entity_to_module_map_reaches_the_right_screen():
     """The journal stores a *service* name, which is not the module id.
 

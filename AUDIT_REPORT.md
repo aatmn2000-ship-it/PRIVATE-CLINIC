@@ -1,6 +1,6 @@
 # Clinic Management System - Audit Report
 
-Generated 2026-09-02 20:44 UTC on Linux-6.1.158+-x86_64-with-glibc2.36
+Generated 2026-09-02 20:53 UTC on Linux-6.1.158+-x86_64-with-glibc2.36
 
 **Overall: WARN** - 6 passed, 2 warnings, 0 failed, 0 skipped.
 
@@ -8,14 +8,14 @@ Generated 2026-09-02 20:44 UTC on Linux-6.1.158+-x86_64-with-glibc2.36
 
 | Check | Status | Result | Time |
 | --- | --- | --- | --- |
-| environment | PASS | Python 3.11.2 \| SQLite 3.40.1 \| PySide6 6.11.2 \| cryptography 50.0.1 | 0.05s |
-| schema | PASS | 49 tables, 49 indexes, 8 triggers, schema v1, wal journal | 0.09s |
-| boot | PASS | 244.5 ms cold start (budget 2500 ms), tier=modest | 0.2s |
+| environment | PASS | Python 3.11.2 \| SQLite 3.40.1 \| PySide6 6.11.2 \| cryptography 50.0.1 | 0.07s |
+| schema | PASS | 49 tables, 49 indexes, 8 triggers, schema v1, wal journal | 0.08s |
+| boot | PASS | 262.8 ms cold start (budget 2500 ms), tier=modest | 0.21s |
 | structure | PASS | 17211 LOC \| 13 lazy modules \| 5 packages \| 13 UI modules | 0.05s |
 | resilience | PASS | backup verify/restore, autosave journal and crash guard all round-trip | 0.13s |
-| tests | PASS | 451 passed in 97.27s (0:01:37), 76.7% coverage | 98.0s |
+| tests | PASS | 454 passed in 99.57s (0:01:39), 77.0% coverage | 100.34s |
 | lint | WARN | 262 finding(s) | 0.06s |
-| security | WARN | 14376 LOC scanned \| HIGH 0, MEDIUM 25, LOW 49 | 1.79s |
+| security | WARN | 14376 LOC scanned \| HIGH 0, MEDIUM 25, LOW 49 | 1.85s |
 
 ## Detail
 
@@ -51,12 +51,12 @@ Python 3.11.2 \| SQLite 3.40.1 \| PySide6 6.11.2 \| cryptography 50.0.1
 
 ### boot - PASS
 
-244.5 ms cold start (budget 2500 ms), tier=modest
+262.8 ms cold start (budget 2500 ms), tier=modest
 
 | Metric | Value |
 | --- | --- |
-| timings | environment=12.7, logging=0.0, crash_guard=51.6, database=38.6, services=11.8, resilience=5.3, scheduler=0.0, network=0.0, total=124.5 |
-| total_ms | 244.5 |
+| timings | environment=11.1, logging=0.0, crash_guard=60.3, database=40.5, services=11.9, resilience=5.4, scheduler=0.0, network=0.0, total=133.6 |
+| total_ms | 262.8 |
 | first_run | True |
 | safe_mode | False |
 | tier | modest |
@@ -88,12 +88,12 @@ backup verify/restore, autosave journal and crash guard all round-trip
 
 ### tests - PASS
 
-451 passed in 97.27s (0:01:37), 76.7% coverage
+454 passed in 99.57s (0:01:39), 77.0% coverage
 
 | Metric | Value |
 | --- | --- |
-| coverage_pct | 76.7 |
-| passed | 451 |
+| coverage_pct | 77.0 |
+| passed | 454 |
 | failed | 0 |
 | errors | 0 |
 
