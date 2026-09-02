@@ -373,7 +373,7 @@ Latest audit run:
 ```
 environment   PASS  Python 3.11.2 | SQLite 3.40.1 | PySide6 6.11.2 | cryptography 50.0.1
 schema        PASS  49 tables, 49 indexes, 8 triggers, schema v1, wal journal
-boot          PASS  266.2 ms cold start (budget 2500 ms), tier=modest
+boot          PASS  258.5 ms cold start (budget 2500 ms), tier=modest
 structure     PASS  17125 LOC | 13 lazy modules | 5 packages | 13 UI modules
 resilience    PASS  backup verify/restore, autosave journal and crash guard all round-trip
 tests         PASS  445 passed in 92.78s (0:01:32), 75.9% coverage
