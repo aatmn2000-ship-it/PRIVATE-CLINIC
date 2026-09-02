@@ -5,3 +5,5 @@ pytest-cov>=5.0
 pytest-qt>=4.4
 ruff>=0.5
 bandit>=1.7
+# Building the distributable wheel (python -m build --wheel).
+build>=1.0
