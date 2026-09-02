@@ -433,6 +433,137 @@ def test_heartbeat_can_check_liveness_without_resetting_idle(clinic):
     assert session.idle_seconds() < 0.1, "touch=True must reset it"
 
 
+def test_a_successful_save_clears_its_autosave_journal_entry(qapp, clinic, tmp_path):
+    """Saving must retire the draft, not leave it behind.
+
+    save() reset _dirty and stopped the timer but never called
+    AutoSaveManager.clear() - nothing in the codebase did. The journal entry
+    therefore survived a successful save, so the next start-up offered to
+    recover a record the user had already saved, and accepting would have
+    overwritten the stored row with the older draft.
+    """
+    import time
+
+    from shifa.core.autosave import AutoSaveManager
+    from shifa.core.lazy import ModuleRegistry
+    from shifa.ui.modules.patients import PatientsModule
+
+    manager = AutoSaveManager(tmp_path / "autosave", interval_sec=1, db=clinic.db)
+    previous = getattr(clinic.context, "autosave", None)
+    clinic.context.autosave = manager
+    manager.start()
+    module = PatientsModule(clinic.context, ModuleRegistry(BUILTIN_MODULES).get("patients"))
+    try:
+        _ = module.widget
+        module.form.editors["first_name"].widget.setText("Ayesha")
+        gender = module.form.editors["gender"].widget
+        gender.setCurrentIndex(gender.findData("female"))
+
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline and not manager.pending_recovery():
+            qapp.processEvents()
+            time.sleep(0.05)
+        assert manager.pending_recovery(), "precondition: the draft must be journaled"
+
+        module.save()
+        assert module.current_id is not None, "the save must actually succeed"
+
+        assert manager.pending_recovery() == [], (
+            "a saved record must not be offered for recovery")
+        assert not list((tmp_path / "autosave").glob("*.json"))
+        rows = clinic.db.query("SELECT COUNT(*) AS n FROM autosave_journal")[0]["n"]
+        assert rows == 0
+    finally:
+        manager.stop()
+        clinic.context.autosave = previous
+        module.shutdown()
+
+
+def test_a_failed_save_keeps_the_autosave_journal_entry(qapp, clinic, tmp_path):
+    """A rejected save must not throw the draft away."""
+    import time
+
+    from shifa.core.autosave import AutoSaveManager
+    from shifa.core.lazy import ModuleRegistry
+    from shifa.ui.modules.patients import PatientsModule
+
+    manager = AutoSaveManager(tmp_path / "autosave", interval_sec=1, db=clinic.db)
+    previous = getattr(clinic.context, "autosave", None)
+    clinic.context.autosave = manager
+    manager.start()
+    module = PatientsModule(clinic.context, ModuleRegistry(BUILTIN_MODULES).get("patients"))
+    try:
+        _ = module.widget
+        # last_name only: first_name is required, so the save is rejected.
+        module.form.editors["last_name"].widget.setText("Khan")
+
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline and not manager.pending_recovery():
+            qapp.processEvents()
+            time.sleep(0.05)
+        assert manager.pending_recovery(), "precondition: the draft must be journaled"
+
+        module.save()
+        assert module.current_id is None, "the save must have been rejected"
+        assert manager.pending_recovery(), (
+            "a rejected save must keep the draft recoverable")
+    finally:
+        manager.stop()
+        clinic.context.autosave = previous
+        module.shutdown()
+
+
+def test_deleting_a_record_clears_its_autosave_journal_entry(
+        qapp, clinic, tmp_path, monkeypatch):
+    """Otherwise recovery offers to resurrect a record the user deleted."""
+    import time
+
+    from PySide6.QtWidgets import QMessageBox
+
+    from shifa.core.autosave import AutoSaveManager
+    from shifa.core.lazy import ModuleRegistry
+    from shifa.ui.modules.patients import PatientsModule
+
+    manager = AutoSaveManager(tmp_path / "autosave", interval_sec=1, db=clinic.db)
+    previous = getattr(clinic.context, "autosave", None)
+    clinic.context.autosave = manager
+    manager.start()
+    module = PatientsModule(clinic.context, ModuleRegistry(BUILTIN_MODULES).get("patients"))
+    try:
+        _ = module.widget
+        module.form.editors["first_name"].widget.setText("Ayesha")
+        gender = module.form.editors["gender"].widget
+        gender.setCurrentIndex(gender.findData("female"))
+
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline and not manager.pending_recovery():
+            qapp.processEvents()
+            time.sleep(0.05)
+
+        module.save()
+        assert module.current_id is not None
+
+        # Re-draft and journal against the now-real id, then delete it.
+        module.form.editors["last_name"].widget.setText("Khan")
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline and not manager.pending_recovery():
+            qapp.processEvents()
+            time.sleep(0.05)
+        assert manager.pending_recovery(), "precondition: the edit must be journaled"
+
+        # QMessageBox.question() would block forever offscreen.
+        monkeypatch.setattr(QMessageBox, "question",
+                            staticmethod(lambda *a, **k: QMessageBox.Yes))
+        module.delete()
+
+        assert manager.pending_recovery() == [], (
+            "a deleted record must not be offered for recovery")
+    finally:
+        manager.stop()
+        clinic.context.autosave = previous
+        module.shutdown()
+
+
 def test_typing_into_a_form_starts_the_periodic_autosave(qapp, clinic, tmp_path):
     """Editing must be journaled every few seconds, not only on close.
 

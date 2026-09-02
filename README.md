@@ -174,7 +174,9 @@ This is a clinic; losing a patient record is not an acceptable failure mode.
   them rather than silently discarding them. Every field editor reports user
   edits (each widget kind has its own change signal), which starts the periodic
   journal write; loading or clearing a record is suppressed so it does not
-  count as an edit.
+  count as an edit. A successful save or delete retires the draft, so recovery
+  never offers a record that is already stored or was deliberately removed -
+  while a *rejected* save keeps it, so nothing is lost.
 - **Encrypted backups.** Backups are gzip-compressed and AES-GCM encrypted, with
   a SHA-256 checksum. `verify` re-opens an archive and confirms it is a valid,
   intact database *before* you rely on it.
@@ -325,7 +327,7 @@ src/shifa/
     i18n.py theme.py       translations, light/dark themes
     widgets/               reusable cards, forms, record tables
     modules/               the 13 lazily loaded modules
-tests/                     445 tests
+tests/                     448 tests
 ```
 
 ---
@@ -373,22 +375,22 @@ Latest audit run:
 ```
 environment   PASS  Python 3.11.2 | SQLite 3.40.1 | PySide6 6.11.2 | cryptography 50.0.1
 schema        PASS  49 tables, 49 indexes, 8 triggers, schema v1, wal journal
-boot          PASS  258.5 ms cold start (budget 2500 ms), tier=modest
-structure     PASS  17125 LOC | 13 lazy modules | 5 packages | 13 UI modules
+boot          PASS  252.1 ms cold start (budget 2500 ms), tier=modest
+structure     PASS  17151 LOC | 13 lazy modules | 5 packages | 13 UI modules
 resilience    PASS  backup verify/restore, autosave journal and crash guard all round-trip
-tests         PASS  445 passed in 92.78s (0:01:32), 75.9% coverage
-lint          WARN  255 finding(s)
-security      WARN  14307 LOC scanned | HIGH 0, MEDIUM 25, LOW 48
+tests         PASS  448 passed in 97.10s (0:01:37), 76.4% coverage
+lint          WARN  257 finding(s)
+security      WARN  14327 LOC scanned | HIGH 0, MEDIUM 25, LOW 48
 
 OVERALL: WARN
 ```
 
-- **445 tests pass**; 75.9% statement coverage.
+- **448 tests pass**; 76.4% statement coverage.
 - **No high-severity security findings.** All 25 medium findings are known and
   accepted for this design: `B608` ×20 (SQL strings assembled near a literal,
   every one parameterised), `B310` ×3 (`urllib` URL opens, all to a configured
   LAN host), `B104` ×2 (`0.0.0.0` binds, required for LAN auto-discovery).
-- The 255 lint findings are **all style-level** — the largest groups are
+- The 257 lint findings are **all style-level** — the largest groups are
   `SIM105` ×34, `ARG005` ×30, `S608`/`S110`/`ARG001` ×20 each. Every
   **correctness** rule is clean: `ruff check --select F,E9` reports
   *All checks passed!*

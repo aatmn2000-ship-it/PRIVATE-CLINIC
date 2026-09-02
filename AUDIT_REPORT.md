@@ -1,6 +1,6 @@
 # Clinic Management System - Audit Report
 
-Generated 2026-09-02 20:24 UTC on Linux-6.1.158+-x86_64-with-glibc2.36
+Generated 2026-09-02 20:36 UTC on Linux-6.1.158+-x86_64-with-glibc2.36
 
 **Overall: WARN** - 6 passed, 2 warnings, 0 failed, 0 skipped.
 
@@ -9,13 +9,13 @@ Generated 2026-09-02 20:24 UTC on Linux-6.1.158+-x86_64-with-glibc2.36
 | Check | Status | Result | Time |
 | --- | --- | --- | --- |
 | environment | PASS | Python 3.11.2 \| SQLite 3.40.1 \| PySide6 6.11.2 \| cryptography 50.0.1 | 0.06s |
-| schema | PASS | 49 tables, 49 indexes, 8 triggers, schema v1, wal journal | 0.1s |
-| boot | PASS | 258.5 ms cold start (budget 2500 ms), tier=modest | 0.21s |
-| structure | PASS | 17125 LOC \| 13 lazy modules \| 5 packages \| 13 UI modules | 0.05s |
-| resilience | PASS | backup verify/restore, autosave journal and crash guard all round-trip | 0.13s |
-| tests | PASS | 445 passed in 92.73s (0:01:32), 75.9% coverage | 93.48s |
-| lint | WARN | 255 finding(s) | 0.08s |
-| security | WARN | 14307 LOC scanned \| HIGH 0, MEDIUM 25, LOW 48 | 1.97s |
+| schema | PASS | 49 tables, 49 indexes, 8 triggers, schema v1, wal journal | 0.09s |
+| boot | PASS | 252.1 ms cold start (budget 2500 ms), tier=modest | 0.21s |
+| structure | PASS | 17151 LOC \| 13 lazy modules \| 5 packages \| 13 UI modules | 0.06s |
+| resilience | PASS | backup verify/restore, autosave journal and crash guard all round-trip | 0.14s |
+| tests | PASS | 448 passed in 97.10s (0:01:37), 76.4% coverage | 97.91s |
+| lint | WARN | 257 finding(s) | 0.06s |
+| security | WARN | 14327 LOC scanned \| HIGH 0, MEDIUM 25, LOW 48 | 1.85s |
 
 ## Detail
 
@@ -51,12 +51,12 @@ Python 3.11.2 \| SQLite 3.40.1 \| PySide6 6.11.2 \| cryptography 50.0.1
 
 ### boot - PASS
 
-258.5 ms cold start (budget 2500 ms), tier=modest
+252.1 ms cold start (budget 2500 ms), tier=modest
 
 | Metric | Value |
 | --- | --- |
-| timings | environment=11.4, logging=0.0, crash_guard=53.3, database=41.2, services=16.0, resilience=5.2, scheduler=0.0, network=0.0, total=131.4 |
-| total_ms | 258.5 |
+| timings | environment=12.2, logging=0.0, crash_guard=53.8, database=40.4, services=12.1, resilience=5.4, scheduler=0.0, network=0.0, total=128.2 |
+| total_ms | 252.1 |
 | first_run | True |
 | safe_mode | False |
 | tier | modest |
@@ -64,7 +64,7 @@ Python 3.11.2 \| SQLite 3.40.1 \| PySide6 6.11.2 \| cryptography 50.0.1
 
 ### structure - PASS
 
-17125 LOC \| 13 lazy modules \| 5 packages \| 13 UI modules
+17151 LOC \| 13 lazy modules \| 5 packages \| 13 UI modules
 
 | Metric | Value |
 | --- | --- |
@@ -72,7 +72,7 @@ Python 3.11.2 \| SQLite 3.40.1 \| PySide6 6.11.2 \| cryptography 50.0.1
 | registry_modules | 13 |
 | packages | core, net, security, services, ui |
 | empty_dirs | - |
-| loc | 17125 |
+| loc | 17151 |
 
 ### resilience - PASS
 
@@ -88,30 +88,30 @@ backup verify/restore, autosave journal and crash guard all round-trip
 
 ### tests - PASS
 
-445 passed in 92.73s (0:01:32), 75.9% coverage
+448 passed in 97.10s (0:01:37), 76.4% coverage
 
 | Metric | Value |
 | --- | --- |
-| coverage_pct | 75.9 |
-| passed | 445 |
+| coverage_pct | 76.4 |
+| passed | 448 |
 | failed | 0 |
 | errors | 0 |
 
 ### lint - WARN
 
-255 finding(s)
+257 finding(s)
 
 | Metric | Value |
 | --- | --- |
-| total | 255 |
-| by_rule | ARG001=58, ARG005=41, SIM105=34, S608=20, S110=20, RUF001=10, PT018=9, T201=8, PTH105=5, PT006=4, B017=3, SIM102=3, SIM118=3, PT011=3, RUF046=3, RUF100=3, RUF005=2, UP017=2, S104=2, PTH109=2 |
+| total | 257 |
+| by_rule | ARG001=58, ARG005=43, SIM105=34, S608=20, S110=20, RUF001=10, PT018=9, T201=8, PTH105=5, PT006=4, B017=3, SIM102=3, SIM118=3, PT011=3, RUF046=3, RUF100=3, RUF005=2, UP017=2, S104=2, PTH109=2 |
 
 ### security - WARN
 
-14307 LOC scanned \| HIGH 0, MEDIUM 25, LOW 48
+14327 LOC scanned \| HIGH 0, MEDIUM 25, LOW 48
 
 | Metric | Value |
 | --- | --- |
 | by_severity | LOW=48, MEDIUM=25 |
-| loc | 14307 |
+| loc | 14327 |
 | nosec | 0 |

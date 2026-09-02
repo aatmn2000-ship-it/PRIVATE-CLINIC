@@ -344,6 +344,9 @@ class RecordModule(BaseModule):
         if errors:
             self.status_label.setText(next(iter(errors.values())))
             return
+        # A new record is journaled under "new"; once create() returns it has a
+        # real id, so both keys may hold a journal entry.
+        journal_key = self.current_id or "new"
         try:
             if self.current_id is None:
                 # Routed through self.create(), not self.service.create(), so a
@@ -363,7 +366,26 @@ class RecordModule(BaseModule):
             return
         self._dirty = False
         self._stop_autosave()
+        self._clear_autosave(journal_key)
         self.reload()
+
+    def _clear_autosave(self, journal_key: Any) -> None:
+        """Drop the journal entry now that the record is safely in the database.
+
+        Without this the entry stays on disk and in the journal table, so the
+        next start-up offers to recover a record the user already saved - and
+        accepting would overwrite the stored row with the older draft.
+        """
+        manager = getattr(self.context, "autosave", None)
+        if manager is None:
+            return
+        keys = {journal_key, self.current_id or "new"}
+        for entity_id in keys:
+            try:
+                manager.clear(self.service_name, entity_id)
+            except Exception:
+                _LOG.exception("could not clear the autosave journal for %s/%s",
+                               self.service_name, entity_id)
 
     def delete(self) -> None:
         if self.current_id is None:
@@ -374,11 +396,15 @@ class RecordModule(BaseModule):
             QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
         if confirm != QMessageBox.Yes:
             return
+        deleted_id = self.current_id
         try:
             self.service.delete(self.current_id)
         except ShifaError as exc:
             self.report_error(exc)
             return
+        # Otherwise a journal entry for a record the user deliberately deleted
+        # survives, and the next start-up offers to bring it back.
+        self._clear_autosave(deleted_id)
         self.new_record()
         self.reload()
 
