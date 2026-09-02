@@ -110,6 +110,12 @@ class _Handler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:
         owner = self._owner()
         client_ip = self.client_address[0]
+        # Pairing is the one route an *unpaired* workstation must be able to
+        # reach, so it is handled before the pairing gate below. It is still
+        # rate limited, because a 6-character code is brute-forceable without it.
+        if self.path == "/pair":
+            self._handle_pair(owner, client_ip)
+            return
         if not owner.allow_client(client_ip):
             owner.stats.rejected += 1
             self._send(403, b'{"ok": false, "error": "not paired"}', "application/json")
@@ -140,6 +146,86 @@ class _Handler(BaseHTTPRequestHandler):
             return
         response = owner.dispatch(request, client_ip=client_ip)
         self._reply(response)
+
+    def _handle_pair(self, owner, client_ip: str) -> None:
+        """Exchange a pairing code for a client certificate.
+
+        Speaks plain JSON rather than the protocol envelope: at this point the
+        workstation has no certificate, so it cannot yet be an authenticated
+        protocol peer. The client sends ``{code, machine_id, hostname}`` and
+        expects ``{ok, data: {certificate, private_key, ca_certificate}}``.
+        """
+        if not owner.check_rate(client_ip):
+            owner.stats.rate_limited += 1
+            self._send(429, b'{"ok": false, "error": "rate limited"}', "application/json")
+            return
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        # A pairing request is tiny; 64 KiB is far beyond any legitimate value
+        # and keeps this cheap endpoint from being used to buffer a large body.
+        if length <= 0 or length > 64 * 1024:
+            self._send(413, b'{"ok": false, "error": "bad body size"}', "application/json")
+            return
+        try:
+            body = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            self._send(400, b'{"ok": false, "error": "unreadable pairing request"}',
+                       "application/json")
+            return
+        if not isinstance(body, dict):
+            self._send(400, b'{"ok": false, "error": "pairing request must be an object"}',
+                       "application/json")
+            return
+
+        machine_id = str(body.get("machine_id") or "").strip()
+        hostname = str(body.get("hostname") or "").strip()
+        if not machine_id:
+            self._send(400,
+                       b'{"ok": false, "error": "machine_id is required"}',
+                       "application/json")
+            return
+
+        try:
+            cert_pem, key_pem, fingerprint = owner.redeem_pairing(
+                str(body.get("code") or ""), machine_id=machine_id,
+                hostname=hostname, client_ip=client_ip)
+        except ShifaError as exc:
+            payload = json.dumps({
+                "ok": False, "error": str(exc),
+                "user_message": exc.user_message,
+            }).encode("utf-8")
+            self._send(400, payload, "application/json")
+            return
+        except Exception:  # noqa: BLE001 - never leak a traceback to the wire
+            _LOG.exception("pairing failed for %s", sanitize(client_ip))
+            payload = json.dumps({"ok": False, "error": "pairing failed",
+                                  "user_message": "Pairing failed. Ask the "
+                                                  "administrator to issue a new code."}
+                                 ).encode("utf-8")
+            self._send(500, payload, "application/json")
+            return
+
+        ca_pem = b""
+        ca_cert = owner.cert_store.ca_certificate
+        if ca_cert is not None:
+            from cryptography.hazmat.primitives.serialization import Encoding
+
+            ca_pem = ca_cert.public_bytes(Encoding.PEM)
+
+        payload = json.dumps({
+            "ok": True,
+            "data": {
+                "certificate": cert_pem.decode("utf-8"),
+                "private_key": key_pem.decode("utf-8"),
+                "ca_certificate": ca_pem.decode("utf-8"),
+                "fingerprint": fingerprint,
+                "server_fingerprint": owner.fingerprint,
+            },
+        }).encode("utf-8")
+        owner.stats.bytes_out += len(payload)
+        self._send(200, payload, "application/json")
 
     # ------------------------------------------------------------------
     def _reply(self, response: protocol.Response) -> None:
