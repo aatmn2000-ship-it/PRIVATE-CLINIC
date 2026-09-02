@@ -215,26 +215,86 @@ def _first_run(app, result) -> bool:
     return bool(outcome["ok"])
 
 
+def _module_for_entity(registry, entity: str) -> str:
+    """Map a journal entity (a *service* name) onto the module that owns it.
+
+    The journal stores the service name a record was written under, which is
+    not the module id for most sections - invoices/billing, products/pharmacy,
+    encounters/clinical, expenses/accounts. Comparing it against the registry
+    directly sends those users to the dashboard instead of their own screen.
+    """
+    if registry.has(entity):
+        return entity
+    from shifa.core.lazy import import_module_class
+
+    for spec in registry.all():
+        try:
+            cls = import_module_class(spec)
+        except Exception:
+            continue
+        if getattr(cls, "service_name", "") == entity:
+            return spec.id
+    return "dashboard"
+
+
+def _restore_into(window, module_id: str, payload: dict) -> bool:
+    """Load a recovered draft into the module's form. Returns True on success."""
+    if not payload:
+        return False
+    try:
+        instance = window.host.load(module_id).instance
+    except Exception:
+        _LOG.exception("could not load %s for recovery", module_id)
+        return False
+    form = getattr(instance, "form", None)
+    if form is None:
+        return False
+    try:
+        form.set_values(payload)
+    except Exception:
+        _LOG.exception("could not populate %s from the recovered draft", module_id)
+        return False
+    # Resume journaling so a crash during the recovery itself loses nothing.
+    if hasattr(instance, "mark_dirty"):
+        instance.mark_dirty()
+    return True
+
+
 def _offer_recovery(window, result) -> None:
     """Ask the user what to do with records left by an unclean shutdown."""
     from PySide6.QtWidgets import QMessageBox
+
+    records = list(result.recovered)
+    if not records:
+        return
 
     box = QMessageBox(window)
     box.setIcon(QMessageBox.Question)
     box.setWindowTitle("Unsaved work found")
     box.setText(
-        f"The application did not close cleanly last time. {len(result.recovered)} "
+        f"The application did not close cleanly last time. {len(records)} "
         f"record(s) were autosaved and can be restored.")
     box.setInformativeText(
         "Choose Yes to reopen the first one, or No to discard them all.")
     box.setStandardButtons(QMessageBox.Yes | QMessageBox.No)
-    if box.exec() == QMessageBox.Yes:
-        record = result.recovered[0]
-        window.open(record.entity if window.host.registry.has(record.entity)
-                    else "dashboard")
-    else:
-        for record in result.recovered:
+    if box.exec() != QMessageBox.Yes:
+        for record in records:
             result.autosave.discard(record)
+        return
+
+    record = records[0]
+    module_id = _module_for_entity(window.host.registry, record.entity)
+    window.open(module_id)
+    # Opening the module is not recovery: the draft has to be put back into the
+    # form, and the journal entry retired so it is not offered again forever.
+    if _restore_into(window, module_id, record.payload):
+        result.autosave.restore(record)
+        _LOG.info("recovered %s/%s into %s", record.entity, record.entity_id, module_id)
+    else:
+        _LOG.warning("could not reopen %s/%s; leaving it pending",
+                     record.entity, record.entity_id)
+    if len(records) > 1:
+        _LOG.info("%d further unsaved record(s) remain pending", len(records) - 1)
 
 
 def _shutdown(result) -> None:

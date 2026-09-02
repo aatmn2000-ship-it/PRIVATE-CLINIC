@@ -433,6 +433,98 @@ def test_heartbeat_can_check_liveness_without_resetting_idle(clinic):
     assert session.idle_seconds() < 0.1, "touch=True must reset it"
 
 
+def test_the_entity_to_module_map_reaches_the_right_screen():
+    """The journal stores a *service* name, which is not the module id.
+
+    _offer_recovery compared record.entity against the module registry
+    directly, so invoices, products, encounters and expenses all fell through
+    to the dashboard - the user was sent to the wrong screen for 4 of the 8
+    record modules, and staff (service_name "") for a fifth.
+    """
+    from shifa.core.lazy import ModuleRegistry
+    from shifa.ui.app import _module_for_entity
+
+    registry = ModuleRegistry()
+    assert _module_for_entity(registry, "patients") == "patients"
+    assert _module_for_entity(registry, "invoices") == "billing"
+    assert _module_for_entity(registry, "products") == "pharmacy"
+    assert _module_for_entity(registry, "encounters") == "clinical"
+    assert _module_for_entity(registry, "expenses") == "accounts"
+    assert _module_for_entity(registry, "appointments") == "appointments"
+    # An unknown entity must still land somewhere sane.
+    assert _module_for_entity(registry, "no_such_service") == "dashboard"
+
+
+def test_choosing_to_recover_puts_the_draft_back_in_the_form(
+        qapp, clinic, tmp_path, monkeypatch):
+    """"Reopen the first one" must actually reopen the data.
+
+    The recovery dialog offered to restore the record but only called
+    window.open(); autosave.restore() had no caller anywhere in the codebase.
+    So the module opened empty, the draft was silently dropped, and because the
+    entry was never retired the same prompt came back on every start-up.
+    """
+    from PySide6.QtWidgets import QMessageBox
+
+    from shifa.core.autosave import AutoSaveManager
+    from shifa.ui.app import _offer_recovery
+    from shifa.ui.shell import ShellWindow
+
+    manager = AutoSaveManager(tmp_path / "autosave", interval_sec=5, db=clinic.db)
+    clinic.context.autosave = manager
+    manager.mark_dirty("products", "new", {"name": "Paracetamol 500mg", "sku": "PARA500"})
+    manager.flush()
+    records = manager.pending_recovery()
+    assert len(records) == 1
+
+    # QMessageBox.exec() blocks forever offscreen.
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.Yes)
+    window = ShellWindow(clinic.context, autosave=manager)
+    result = type("R", (), {"recovered": records, "autosave": manager})()
+    try:
+        _offer_recovery(window, result)
+
+        assert window.host.current == "pharmacy", (
+            "a products draft belongs on the pharmacy screen, not the dashboard")
+        instance = window.host.load("pharmacy").instance
+        assert instance.form.editors["name"].widget.text() == "Paracetamol 500mg"
+        assert instance._dirty is True, "editing after recovery must be journaled again"
+        assert manager.pending_recovery() == [], (
+            "the recovered entry must be retired, not offered again next start-up")
+    finally:
+        manager.stop()
+        window.host.unload_all(force=True)
+        window.close()
+
+
+def test_declining_recovery_discards_the_drafts(qapp, clinic, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from shifa.core.autosave import AutoSaveManager
+    from shifa.ui.app import _offer_recovery
+    from shifa.ui.shell import ShellWindow
+
+    manager = AutoSaveManager(tmp_path / "autosave", interval_sec=5, db=clinic.db)
+    clinic.context.autosave = manager
+    manager.mark_dirty("patients", "new", {"first_name": "Ayesha"})
+    manager.mark_dirty("products", "new", {"name": "Ibuprofen"})
+    manager.flush()
+    records = manager.pending_recovery()
+    assert len(records) == 2
+
+    monkeypatch.setattr(QMessageBox, "exec", lambda self: QMessageBox.No)
+    window = ShellWindow(clinic.context, autosave=manager)
+    result = type("R", (), {"recovered": records, "autosave": manager})()
+    try:
+        _offer_recovery(window, result)
+        assert manager.pending_recovery() == []
+        assert not list((tmp_path / "autosave").glob("*.json"))
+    finally:
+        manager.stop()
+        window.host.unload_all(force=True)
+        window.close()
+
+
 def test_a_successful_save_clears_its_autosave_journal_entry(qapp, clinic, tmp_path):
     """Saving must retire the draft, not leave it behind.
 

@@ -176,7 +176,11 @@ This is a clinic; losing a patient record is not an acceptable failure mode.
   journal write; loading or clearing a record is suppressed so it does not
   count as an edit. A successful save or delete retires the draft, so recovery
   never offers a record that is already stored or was deliberately removed -
-  while a *rejected* save keeps it, so nothing is lost.
+  while a *rejected* save keeps it, so nothing is lost. On start-up the
+  recovery prompt puts the draft back into the right module's form - the
+  journal stores a *service* name, which is mapped to the module that owns it
+  (`products` → Pharmacy, `invoices` → Billing, `encounters` → Consultations,
+  `expenses` → Accounts) rather than being compared against module ids.
 - **Encrypted backups.** Backups are gzip-compressed and AES-GCM encrypted, with
   a SHA-256 checksum. `verify` re-opens an archive and confirms it is a valid,
   intact database *before* you rely on it.
@@ -327,7 +331,7 @@ src/shifa/
     i18n.py theme.py       translations, light/dark themes
     widgets/               reusable cards, forms, record tables
     modules/               the 13 lazily loaded modules
-tests/                     448 tests
+tests/                     451 tests
 ```
 
 ---
@@ -375,22 +379,22 @@ Latest audit run:
 ```
 environment   PASS  Python 3.11.2 | SQLite 3.40.1 | PySide6 6.11.2 | cryptography 50.0.1
 schema        PASS  49 tables, 49 indexes, 8 triggers, schema v1, wal journal
-boot          PASS  252.1 ms cold start (budget 2500 ms), tier=modest
-structure     PASS  17151 LOC | 13 lazy modules | 5 packages | 13 UI modules
+boot          PASS  244.5 ms cold start (budget 2500 ms), tier=modest
+structure     PASS  17211 LOC | 13 lazy modules | 5 packages | 13 UI modules
 resilience    PASS  backup verify/restore, autosave journal and crash guard all round-trip
-tests         PASS  448 passed in 97.10s (0:01:37), 76.4% coverage
-lint          WARN  257 finding(s)
-security      WARN  14327 LOC scanned | HIGH 0, MEDIUM 25, LOW 48
+tests         PASS  451 passed in 97.27s (0:01:37), 76.7% coverage
+lint          WARN  262 finding(s)
+security      WARN  14376 LOC scanned | HIGH 0, MEDIUM 25, LOW 49
 
 OVERALL: WARN
 ```
 
-- **448 tests pass**; 76.4% statement coverage.
+- **451 tests pass**; 76.7% statement coverage.
 - **No high-severity security findings.** All 25 medium findings are known and
   accepted for this design: `B608` ×20 (SQL strings assembled near a literal,
   every one parameterised), `B310` ×3 (`urllib` URL opens, all to a configured
   LAN host), `B104` ×2 (`0.0.0.0` binds, required for LAN auto-discovery).
-- The 257 lint findings are **all style-level** — the largest groups are
+- The 262 lint findings are **all style-level** — the largest groups are
   `SIM105` ×34, `ARG005` ×30, `S608`/`S110`/`ARG001` ×20 each. Every
   **correctness** rule is clean: `ruff check --select F,E9` reports
   *All checks passed!*
