@@ -1,0 +1,312 @@
+"""The main window shell.
+
+A fixed navigation rail on one side, a stacked module area on the other, and a
+status bar that reports what the resilience systems are doing (autosave
+cadence, last backup, server state, signed-in user).
+
+The shell owns the :class:`~shifa.core.lazy.ModuleHost`, so switching sections
+loads one module and - once the warm limit is passed - unloads the least
+recently used one. That is the whole "only the working module is active"
+mechanism, and the status bar shows the resident count so it is visible.
+"""
+
+from __future__ import annotations
+
+import time
+from typing import Any
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QCloseEvent, QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QScrollArea,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from shifa.core.exceptions import ModuleLoadError
+from shifa.core.lazy import ModuleHost, ModuleRegistry, import_module_class
+from shifa.core.logging_setup import get_logger
+from shifa.ui.i18n import get_translator
+from shifa.ui.modules._base import ModuleErrorCard
+
+__all__ = ["ShellWindow"]
+
+_LOG = get_logger("ui.shell")
+
+
+class ShellWindow(QMainWindow):
+    """Application main window."""
+
+    def __init__(self, context, *, registry: ModuleRegistry | None = None,
+                 autosave=None, backups=None) -> None:
+        super().__init__()
+        self.context = context
+        self.tr = get_translator()
+        self.registry = registry or ModuleRegistry()
+        self.autosave = autosave
+        self.backups = backups
+        self.started_at = time.monotonic()
+        self._nav_buttons: dict[str, Any] = {}
+        self._status_widgets: dict[str, QLabel] = {}
+
+        # Expose the resilience managers to modules without a circular import.
+        context.autosave = autosave
+        context.backups = backups
+
+        self.host = ModuleHost(
+            self.registry, self._factory,
+            keep_warm=context.settings.performance.module_keep_warm,
+            unload_idle=context.settings.performance.unload_idle_modules,
+            lazy=context.settings.performance.lazy_load_modules,
+        )
+
+        self.setWindowTitle(self.tr.tr("app.name"))
+        self.resize(1360, 860)
+        self._build()
+        self._start_heartbeats()
+
+    # ------------------------------------------------------------------
+    def _factory(self, spec):
+        """Instantiate a module from its spec (called by the host)."""
+        cls = import_module_class(spec)
+        return cls(self.context, spec)
+
+    def _build(self) -> None:
+        central = QWidget()
+        root = QHBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        root.addWidget(self._build_nav())
+
+        right = QVBoxLayout()
+        right.setContentsMargins(0, 0, 0, 0)
+        right.setSpacing(0)
+        self.stack = QStackedWidget()
+        right.addWidget(self.stack, 1)
+        right.addWidget(self._build_status_bar())
+        wrapper = QWidget()
+        wrapper.setLayout(right)
+        root.addWidget(wrapper, 1)
+
+        self.setCentralWidget(central)
+        self._install_shortcuts()
+
+    def _build_nav(self) -> QWidget:
+        rail = QScrollArea()
+        rail.setObjectName("NavRail")
+        rail.setWidgetResizable(True)
+        rail.setFrameShape(QScrollArea.NoFrame)
+        rail.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        rail.setFixedWidth(224)
+
+        inner = QWidget()
+        layout = QVBoxLayout(inner)
+        layout.setContentsMargins(0, 8, 0, 8)
+        layout.setSpacing(2)
+
+        brand = QLabel(self.tr.tr("app.name"))
+        brand.setObjectName("NavBrand")
+        brand.setWordWrap(True)
+        tagline = QLabel(self.tr.tr("app.tagline"))
+        tagline.setObjectName("NavGroup")
+        layout.addWidget(brand)
+        layout.addWidget(tagline)
+
+        rbac = self.context.rbac()
+        for group, specs in self.registry.groups(lambda p: rbac.can(p)).items():
+            label = QLabel(self.tr.tr(f"nav.{group}"))
+            label.setObjectName("NavGroup")
+            layout.addWidget(label)
+            for spec in specs:
+                button = self._nav_button(spec)
+                layout.addWidget(button)
+                self._nav_buttons[spec.id] = button
+        layout.addStretch(1)
+
+        rail.setWidget(inner)
+        return rail
+
+    def _nav_button(self, spec):
+        from PySide6.QtWidgets import QPushButton
+
+        button = QPushButton(f"{spec.icon}  {self.tr.tr(f'module.{spec.id}')}")
+        button.setObjectName("NavButton")
+        button.setCheckable(True)
+        button.setToolTip(spec.description)
+        if spec.keyboard:
+            button.setToolTip(f"{spec.description}\n({spec.keyboard})")
+        button.clicked.connect(lambda _checked=False, sid=spec.id: self.open(sid))
+        return button
+
+    def _build_status_bar(self) -> QWidget:
+        from PySide6.QtWidgets import QFrame
+
+        bar = QWidget()
+        bar.setObjectName("StatusBar")
+        bar.setFixedHeight(30)
+        layout = QHBoxLayout(bar)
+        layout.setContentsMargins(8, 2, 8, 2)
+        layout.setSpacing(4)
+        for key in ("user", "module", "modules", "autosave", "backup", "network"):
+            label = QLabel("")
+            self._status_widgets[key] = label
+            layout.addWidget(label)
+            if key != "network":
+                separator = QFrame()
+                separator.setFrameShape(QFrame.VLine)
+                layout.addWidget(separator)
+        layout.addStretch(1)
+        return bar
+
+    def _install_shortcuts(self) -> None:
+        QShortcut(QKeySequence("Ctrl+L"), self, activated=self.lock)
+        QShortcut(QKeySequence("F5"), self, activated=self._refresh_current)
+        rbac = self.context.rbac()
+        for spec in self.registry.visible(lambda p: rbac.can(p)):
+            if spec.keyboard:
+                QShortcut(QKeySequence(spec.keyboard), self,
+                          activated=lambda sid=spec.id: self.open(sid))
+
+    # ------------------------------------------------------------------
+    def open(self, module_id: str) -> None:
+        """Load (or reuse) a module and show it."""
+        for identifier, button in self._nav_buttons.items():
+            button.setChecked(identifier == module_id)
+        try:
+            widget = self.host.activate(module_id)
+        except ModuleLoadError as exc:
+            _LOG.error("could not open %s: %s", module_id, exc)
+            widget = ModuleErrorCard(module_id, exc.message)
+        index = self.stack.indexOf(widget)
+        if index < 0:
+            index = self.stack.addWidget(widget)
+        self.stack.setCurrentIndex(index)
+        self._update_status()
+
+    def _refresh_current(self) -> None:
+        widget = self.stack.currentWidget()
+        if hasattr(widget, "refresh"):
+            widget.refresh()
+        elif hasattr(widget, "reload"):
+            widget.reload()
+
+    # ------------------------------------------------------------------
+    def _start_heartbeats(self) -> None:
+        self._heartbeat = QTimer(self)
+        self._heartbeat.setInterval(15_000)
+        self._heartbeat.timeout.connect(self._tick)
+        self._heartbeat.start()
+
+        self._idle_check = QTimer(self)
+        self._idle_check.setInterval(30_000)
+        self._idle_check.timeout.connect(self._check_idle)
+        self._idle_check.start()
+
+        # First paint, then preload - keeps cold start fast.
+        QTimer.singleShot(50, self._after_first_paint)
+
+    def _after_first_paint(self) -> None:
+        """Preload the dashboard and open the home section.
+
+        Runs from a timer, so an exception here would surface inside the Qt
+        event loop with nothing to catch it - the window would be left blank
+        and silent. Anything that goes wrong is logged and reported instead.
+        """
+        try:
+            rbac = self.context.rbac()
+            timings = self.host.preload(lambda p: rbac.can(p))
+            if timings:
+                _LOG.info("preloaded modules: %s", timings)
+            home = self._home_module()
+            if home:
+                self.open(home)
+        except Exception as exc:
+            _LOG.exception("first paint failed")
+            self.status_widgets_note = str(exc)
+
+    def _home_module(self) -> str:
+        rbac = self.context.rbac()
+        for candidate in ("dashboard", "patients", "appointments"):
+            spec = self.registry.get(candidate) if self.registry.has(candidate) else None
+            if spec and rbac.can(spec.permission):
+                return candidate
+        visible = self.registry.visible(lambda p: rbac.can(p))
+        return visible[0].id if visible else ""
+
+    def _tick(self) -> None:
+        self.context.sessions.heartbeat()
+        self._update_status()
+
+    def _check_idle(self) -> None:
+        session = self.context.sessions.session
+        if session and session.is_expired() and not session.locked:
+            self.lock()
+
+    def _update_status(self) -> None:
+        session = self.context.sessions.session
+        widgets = self._status_widgets
+        widgets["user"].setText(
+            self.tr.tr("status.signed_in",
+                       user=session.user.display_name if session else "-"))
+        current = self.host.current
+        widgets["module"].setText(self.tr.tr("status.module", module=current or "-"))
+        widgets["modules"].setText(f"resident: {len(self.host._loaded)}")
+        if self.autosave is not None:
+            widgets["autosave"].setText(
+                self.tr.tr("status.autosave", seconds=self.autosave.interval_sec))
+        if self.backups is not None:
+            latest = self.backups.latest()
+            widgets["backup"].setText(
+                self.tr.tr("status.backup",
+                           when=latest.created_at[11:16] if latest else "never"))
+        server = getattr(self.context, "server", None)
+        client = getattr(self.context, "client", None)
+        if server is not None and server.running:
+            widgets["network"].setText(self.tr.tr("status.server"))
+        elif client is not None and client.state == "connected":
+            widgets["network"].setText(self.tr.tr("status.online"))
+        else:
+            widgets["network"].setText(self.tr.tr("status.offline"))
+
+    # ------------------------------------------------------------------
+    def lock(self) -> None:
+        from shifa.ui.login import UnlockDialog
+
+        session = self.context.sessions.session
+        if session is None:
+            return
+        self.context.sessions.lock("manual")
+        self.autosave.stop() if self.autosave else None
+        dialog = UnlockDialog(self.context, session.user.display_name, self)
+        while not dialog.exec():
+            pass
+        if self.autosave:
+            self.autosave.start()
+        self._update_status()
+
+    def sign_out(self) -> None:
+        self.close()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        try:
+            if self.autosave:
+                flushed = self.autosave.stop()
+                _LOG.info("autosave flushed %d record(s) on exit", flushed)
+            self.host.unload_all(force=True)
+            self.context.sessions.logout("window closed")
+        except Exception:
+            _LOG.exception("error during shutdown")
+        event.accept()
+
+    # ------------------------------------------------------------------
+    def describe(self) -> dict[str, Any]:
+        return {"uptime_sec": round(time.monotonic() - self.started_at, 1),
+                "modules": self.host.describe(),
+                "current": self.host.current,
+                "session": (self.context.sessions.session.as_dict()
+                            if self.context.sessions.session else None)}

@@ -1,0 +1,416 @@
+"""UI: i18n and RTL, theming, form building, and lazy module loading."""
+
+from __future__ import annotations
+
+import pytest
+
+from shifa.core.lazy import BUILTIN_MODULES, ModuleRegistry
+from shifa.ui.i18n import Translator, current_language, get_translator, set_language
+from shifa.ui.theme import (
+    DARK,
+    LIGHT,
+    Theme,
+    apply_theme,
+    build_stylesheet,
+    font_stack,
+    resolve_theme_name,
+    urdu_font_families,
+)
+
+pytestmark = pytest.mark.usefixtures("qapp")
+
+
+# ---------------------------------------------------------------------------
+# i18n
+# ---------------------------------------------------------------------------
+
+
+def test_the_catalogue_covers_both_languages():
+    coverage = Translator().coverage()
+    assert coverage["keys"] >= 80
+    assert coverage["ur"]["translated"] >= 80
+
+
+def test_english_is_the_source_language():
+    """English keys are the source of truth, so they resolve to themselves."""
+    translator = Translator()
+    translator.set_language("en")
+    assert translator.tr("app.name") == "app.name"
+
+
+def test_urdu_switches_to_right_to_left():
+    translator = Translator()
+    translator.set_language("ur")
+    assert translator.is_rtl is True
+    assert translator.tr("app.name") != "app.name"
+    translator.set_language("en")
+    assert translator.is_rtl is False
+
+
+def test_the_global_translator_follows_the_language():
+    set_language("ur")
+    assert current_language() == "ur"
+    assert get_translator().is_rtl is True
+    set_language("en")
+    assert current_language() == "en"
+
+
+def test_placeholders_are_substituted():
+    translator = Translator()
+    translator.set_language("ur")
+    text = translator.tr("table.rows", start=1, end=25, total=100)
+    assert "25" in text and "100" in text
+
+
+def test_an_unresolvable_lookup_is_recorded_not_raised():
+    translator = Translator()
+    translator.set_language("ur")
+    assert translator.tr("does.not.exist") == "does.not.exist"
+    assert "does.not.exist" in translator.coverage()["unresolved_lookups"]
+
+
+def test_urdu_font_stack_prefers_nastaliq():
+    families = urdu_font_families()
+    assert families
+    assert any("Nastaliq" in family or "Nastaleeq" in family for family in families)
+    # A generic fallback must always be present.
+    assert families[-1]
+
+
+def test_urdu_has_no_gaps():
+    coverage = Translator().coverage()
+    assert coverage["ur"]["missing"] == []
+    assert coverage["ur"]["missing_count"] == 0
+
+
+# ---------------------------------------------------------------------------
+# theme
+# ---------------------------------------------------------------------------
+
+
+def test_light_and_dark_are_distinct():
+    assert isinstance(LIGHT, Theme) and isinstance(DARK, Theme)
+    assert LIGHT.is_dark is False and DARK.is_dark is True
+    assert LIGHT.window != DARK.window
+    assert LIGHT.text != DARK.text
+
+
+def test_the_accent_is_teal_and_red_is_reserved_for_alerts():
+    assert LIGHT.accent.lower() == "#0f766e"
+    assert DARK.accent.lower() == "#14b8a6"
+    assert LIGHT.danger.lower().startswith("#")
+
+
+def test_stylesheet_mentions_the_palette():
+    sheet = build_stylesheet(LIGHT, font_size=11, scale=1.0)
+    assert "QWidget" in sheet
+    assert LIGHT.accent in sheet
+
+
+def test_scale_and_font_size_change_the_sheet():
+    small = build_stylesheet(LIGHT, font_size=9, scale=1.0)
+    large = build_stylesheet(LIGHT, font_size=16, scale=1.5)
+    assert small != large
+
+
+def test_resolve_theme_name_handles_auto_and_explicit():
+    assert resolve_theme_name("dark") == "dark"
+    assert resolve_theme_name("light") == "light"
+    assert resolve_theme_name("auto", system_dark=True) == "dark"
+    assert resolve_theme_name("auto", system_dark=False) == "light"
+    assert resolve_theme_name("nonsense") in ("light", "dark")
+
+
+def test_apply_theme_sets_the_application_stylesheet(qapp):
+    applied = apply_theme(qapp, "light", font_size=11, scale=1.0)
+    assert applied.name == "light"
+    assert qapp.styleSheet()
+    apply_theme(qapp, "dark", font_size=12, scale=1.1)
+    assert DARK.window.lower() in qapp.styleSheet().lower()
+
+
+def test_font_stack_always_ends_in_a_generic_family():
+    stack = font_stack()
+    assert len(stack) >= 2
+    # The stack must end in a widely available face so text still renders on a
+    # machine with none of the preferred fonts installed.
+    assert stack[-1].lower().replace('"', "") in {
+        "arial", "helvetica", "segoe ui", "tahoma", "dejavu sans", "liberation sans",
+        "sans-serif", "sans", "serif", "monospace"}
+
+
+# ---------------------------------------------------------------------------
+# forms
+# ---------------------------------------------------------------------------
+
+
+def test_form_builder_renders_one_editor_per_field(qapp):
+    from shifa.core.validation import Field
+    from shifa.ui.widgets.forms import FormBuilder
+
+    form = FormBuilder([
+        Field("first_name", "First name", "name", required=True),
+        Field("gender", "Gender", "choice", choices=("male", "female")),
+        Field("dob", "Date of birth", "dob"),
+        Field("fee", "Fee", "money"),
+        Field("notes", "Notes", "multiline"),
+        Field("active", "Active", "bool"),
+    ])
+    assert len(form.editors) == 6
+    assert form.layout() is not None        # FormBuilder is itself the widget
+
+
+def test_form_round_trips_values(qapp):
+    from shifa.core.validation import Field
+    from shifa.ui.widgets.forms import FormBuilder
+
+    form = FormBuilder([
+        Field("first_name", "First name", "name", required=True),
+        Field("fee", "Fee", "money"),
+        Field("active", "Active", "bool"),
+    ])
+    form.set_values({"first_name": "Ahmed", "fee": 150000, "active": True})
+    values = form.values()
+    assert values["first_name"] == "Ahmed"
+    assert values["fee"] == 1500.0        # paisa in, rupees out for display
+    assert values["active"] is True
+
+
+def test_form_shows_per_field_errors(qapp):
+    from shifa.core.validation import Field
+    from shifa.ui.widgets.forms import FormBuilder
+
+    form = FormBuilder([Field("first_name", "First name", "name", required=True)])
+    form.show_errors({"first_name": "This field is required"})
+    assert form.editors["first_name"].error_label.text() == "This field is required"
+    form.clear_errors()
+    assert form.editors["first_name"].error_label.text() == ""
+
+
+def test_form_clear_resets_every_editor(qapp):
+    from shifa.core.validation import Field
+    from shifa.ui.widgets.forms import FormBuilder
+
+    form = FormBuilder([Field("first_name", "First name", "name"),
+                        Field("notes", "Notes", "multiline")])
+    form.set_values({"first_name": "Ahmed", "notes": "hello"})
+    form.clear()
+    assert form.values()["first_name"] == ""
+    form.set_enabled(False)
+    form.set_enabled(True)
+    form.focus_first()
+
+
+# ---------------------------------------------------------------------------
+# module catalogue and lazy loading
+# ---------------------------------------------------------------------------
+
+
+def test_every_builtin_module_resolves_to_an_importable_class():
+    from shifa.core.lazy import import_module_class
+
+    registry = ModuleRegistry(BUILTIN_MODULES)
+    for spec in registry.all():
+        cls = import_module_class(spec)
+        assert cls is not None
+        instance = cls.__new__(cls)
+        assert hasattr(instance, "build") or hasattr(cls, "build")
+
+
+def test_module_catalogue_is_complete_and_ordered():
+    ids = [spec.id for spec in BUILTIN_MODULES]
+    assert ids[0] == "dashboard"
+    assert len(ids) == 13
+    for required in ("patients", "appointments", "billing", "pharmacy", "lab",
+                     "accounts", "staff", "reports", "audit", "backup", "settings"):
+        assert required in ids
+
+
+def test_only_the_dashboard_is_preloaded():
+    """Preloading everything would defeat the point of lazy loading."""
+    assert [spec.id for spec in BUILTIN_MODULES if spec.preload] == ["dashboard"]
+
+
+def test_keyboard_shortcuts_are_unique():
+    keys = [spec.keyboard for spec in BUILTIN_MODULES if spec.keyboard]
+    assert len(keys) == len(set(keys))
+
+
+def test_entry_points_follow_one_convention():
+    for spec in BUILTIN_MODULES:
+        module_path, _, class_name = spec.entry.partition(":")
+        assert module_path.startswith("shifa.ui.modules.")
+        assert class_name.endswith("Module")
+
+
+def test_a_record_module_instantiates_against_a_real_context(qapp, clinic):
+    """The generic table + form screen must build with live services."""
+    from shifa.core.lazy import ModuleRegistry
+    from shifa.ui.modules.patients import PatientsModule
+
+    spec = ModuleRegistry(BUILTIN_MODULES).get("patients")
+    module = PatientsModule(clinic.context, spec)
+    widget = module.widget
+    assert widget is not None
+    assert module.table.columnCount() == len(module.columns)
+
+    module.reload()
+    module.new_record()
+    module.form.set_values({"first_name": "Ahmed", "gender": "male"})
+    module.save()
+    assert module.current_id is not None
+    assert module.table.rowCount() >= 1
+
+    module.activate()
+    module.deactivate()
+    module.shutdown()
+
+
+def test_shell_navigates_and_unloads_modules(qapp, clinic, tmp_path):
+    """Switching sections must load one module and drop the old one."""
+    from shifa.core.autosave import AutoSaveManager
+    from shifa.core.backup import BackupManager
+    from shifa.ui.shell import ShellWindow
+
+    window = ShellWindow(
+        clinic.context,
+        autosave=AutoSaveManager(tmp_path / "autosave", interval_sec=5),
+        backups=BackupManager(clinic.settings.paths.database, tmp_path / "backups",
+                              encrypt=False))
+    try:
+        assert len(window._nav_buttons) >= 10
+        window.open("patients")
+        assert window.host.current == "patients"
+        window.open("billing")
+        assert window.host.current == "billing"
+        described = window.describe()
+        assert described["current"] == "billing"
+        assert described["uptime_sec"] >= 0
+    finally:
+        window.host.unload_all(force=True)
+        window.close()
+
+
+def test_a_broken_module_shows_an_error_card_instead_of_crashing(qapp, clinic):
+    from shifa.ui.modules._base import ModuleErrorCard
+
+    card = ModuleErrorCard("patients", "ImportError: no module named pandas")
+    assert card is not None
+
+
+# ---------------------------------------------------------------------------
+# widgets: cards + record_table
+# regression: ui/widgets/__init__.py declared 'cards' and 'record_table' in
+# __all__ but neither module existed, so `from shifa.ui.widgets import *` raised
+# ---------------------------------------------------------------------------
+
+
+def test_widgets_package_exports_match_the_files_on_disk():
+    import importlib
+    import shifa.ui.widgets as widgets
+
+    for name in widgets.__all__:
+        assert importlib.import_module(f"shifa.ui.widgets.{name}") is not None
+    namespace: dict = {}
+    exec("from shifa.ui.widgets import *", namespace)
+    for name in widgets.__all__:
+        assert name in namespace, f"{name} declared in __all__ but not importable"
+
+
+def test_stat_card_updates_in_place_and_recolours(qapp):
+    from shifa.ui.widgets.cards import StatCard
+
+    card = StatCard("Low stock", "4", "warn")
+    assert card.value == "4" and card.state == "warn"
+    card.set_value("9", state="bad")
+    assert card.value == "9" and card.state == "bad"
+    card.set_state("nonsense")          # unknown states fall back to neutral
+    assert card.state == "neutral"
+
+
+def test_stat_grid_lays_cards_out_in_columns(qapp):
+    from shifa.ui.widgets.cards import StatGrid
+
+    grid = StatGrid(columns=2)
+    for i in range(5):
+        grid.add(f"metric {i}", str(i))
+    assert len(grid) == 5
+    assert grid.grid.getItemPosition(4)[0] == 2      # third row
+    assert grid.grid.getItemPosition(4)[1] == 0      # first column
+    grid.clear()
+    assert len(grid) == 0
+
+
+def test_info_card_updates_a_field_without_reordering(qapp):
+    from shifa.ui.widgets.cards import InfoCard
+
+    card = InfoCard("Demographics")
+    card.set_field("cnic", "CNIC", "34201-1234567-1")
+    card.set_field("phone", "Phone", "03001234567")
+    card.set_field("cnic", "CNIC", "34201-0000000-9")
+    assert card.keys == ["cnic", "phone"]
+    assert card.value_of("cnic") == "34201-0000000-9"
+    assert card.value_of("absent") == ""
+
+
+def test_record_table_formats_cells_and_stores_row_ids(qapp):
+    from shifa.ui.widgets.record_table import RecordTable
+
+    table = RecordTable({"name": "Name", "amount": "Amount"},
+                        formatters={"amount": lambda r: f"Rs {r['amount']}"})
+    table.set_rows([{"id": 1, "name": "Ali", "amount": 100},
+                    {"id": 2, "name": "Sara", "amount": 200}])
+
+    assert table.row_count() == 2
+    assert table.table.item(0, 1).text() == "Rs 100"
+    assert table.table.item(0, 0).data(RecordTable.ID_ROLE) == 1
+    assert table.select_id(2) is True
+    assert table.selected_id() == 2
+    assert table.select_id(999) is False
+
+
+def test_record_table_survives_a_bad_formatter_and_keeps_selection(qapp):
+    from shifa.ui.widgets.record_table import RecordTable
+
+    def explode(_row):
+        raise ValueError("formatter blew up")
+
+    table = RecordTable({"name": "Name", "amount": "Amount"},
+                        formatters={"amount": explode})
+    table.set_rows([{"id": 7, "name": "Ali", "amount": 100}])
+    # the raw value is shown rather than losing the whole grid
+    assert table.table.item(0, 1).text() == "100"
+
+    table.select_id(7)
+    table.set_rows([{"id": 7, "name": "Ali", "amount": 150},
+                    {"id": 8, "name": "Sara", "amount": 250}])
+    assert table.selected_id() == 7, "reload must not drop the selection"
+
+
+def test_record_table_emits_selection_and_activation_signals(qapp):
+    from shifa.ui.widgets.record_table import RecordTable
+
+    table = RecordTable({"name": "Name"})
+    table.set_rows([{"id": 3, "name": "Ali"}, {"id": 4, "name": "Sara"}])
+
+    seen, opened = [], []
+    table.row_selected.connect(seen.append)
+    table.row_activated.connect(opened.append)
+
+    table.select_id(4)
+    table.table.item(0, 0).emit_double_click = None
+    table._emit_activated()
+    assert seen == [4]
+    assert opened == [4]
+
+
+def test_record_table_state_column_tags_off_normal_rows(qapp):
+    from shifa.ui.widgets.record_table import RecordTable
+
+    table = RecordTable({"name": "Name"},
+                        state_of=lambda r: "bad" if r["name"] == "Ali" else "normal")
+    table.set_rows([{"id": 1, "name": "Ali"}, {"id": 2, "name": "Sara"}])
+    from PySide6.QtCore import Qt
+
+    tagged = [table.table.item(i, 0).data(Qt.UserRole + 1) for i in range(2)]
+    assert tagged.count("bad") == 1

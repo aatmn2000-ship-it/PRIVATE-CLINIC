@@ -1,0 +1,7 @@
+# Shifa Clinic Suite - development / CI dependencies
+-r requirements.txt
+pytest>=8.0
+pytest-cov>=5.0
+pytest-qt>=4.4
+ruff>=0.5
+bandit>=1.7

@@ -1,0 +1,69 @@
+# ---- Python ----
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+dist/
+*.egg-info/
+.eggs/
+*.egg
+
+# ---- Virtual environments ----
+.venv/
+venv/
+env/
+.venv-shifa/
+
+# ---- Tooling caches ----
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+# Local test scaffolding (e.g. the Qt library stubs built for headless runs).
+# Not shipped, and regenerated on demand.
+.cache/
+.coverage
+.coverage.*
+coverage.xml
+htmlcov/
+.tox/
+.nox/
+
+# ---- Application runtime data (NEVER commit real clinic data) ----
+# Patient data, databases, logs, backups and autosave journals are user data.
+data/
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+*.sqlite-wal
+*.sqlite-shm
+logs/
+backups/
+autosave/
+*.log
+
+# Local machine configuration holds secrets / host identity
+.env
+.env.local
+shifa.local.toml
+*.pem
+*.key
+*.p12
+*.crt
+!packaging/*.spec
+
+# ---- OS / editor cruft ----
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*~
+
+# ---- PyInstaller output ----
+*.manifest
+shifa-build/
