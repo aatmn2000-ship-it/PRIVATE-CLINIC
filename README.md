@@ -303,7 +303,7 @@ src/shifa/
     i18n.py theme.py       translations, light/dark themes
     widgets/               reusable cards, forms, record tables
     modules/               the 13 lazily loaded modules
-tests/                     403 tests
+tests/                     414 tests
 ```
 
 ---
@@ -351,22 +351,22 @@ Latest audit run:
 ```
 environment   PASS  Python 3.11.2 | SQLite 3.40.1 | PySide6 6.11.2 | cryptography 50.0.1
 schema        PASS  49 tables, 49 indexes, 8 triggers, schema v1, wal journal
-boot          PASS  281.0 ms cold start (budget 2500 ms), tier=modest
+boot          PASS  292.8 ms cold start (budget 2500 ms), tier=modest
 structure     PASS  16817 LOC | 13 lazy modules | 5 packages | 13 UI modules
 resilience    PASS  backup verify/restore, autosave journal and crash guard all round-trip
-tests         PASS  403 passed in 54.44s, 72.5% coverage
-lint          WARN  229 finding(s)
+tests         PASS  414 passed in 75.45s (0:01:15), 74.0% coverage
+lint          WARN  231 finding(s)
 security      WARN  14062 LOC scanned | HIGH 0, MEDIUM 25, LOW 48
 
 OVERALL: WARN
 ```
 
-- **403 tests pass**; 72.5% statement coverage.
+- **414 tests pass**; 74.0% statement coverage.
 - **No high-severity security findings.** All 25 medium findings are known and
   accepted for this design: `B608` ×20 (SQL strings assembled near a literal,
   every one parameterised), `B310` ×3 (`urllib` URL opens, all to a configured
   LAN host), `B104` ×2 (`0.0.0.0` binds, required for LAN auto-discovery).
-- The 229 lint findings are **all style-level** — the largest groups are
+- The 231 lint findings are **all style-level** — the largest groups are
   `SIM105` ×34, `ARG005` ×30, `S608`/`S110`/`ARG001` ×20 each. Every
   **correctness** rule is clean: `ruff check --select F,E9` reports
   *All checks passed!*
@@ -380,9 +380,10 @@ OVERALL: WARN
 - The remaining gaps are the Qt entry points, which need a real window:
   `ui/app.py` and `ui/login.py` at 0%, and `ui/modules/backup.py` at 55%.
 - The LAN stack is covered end to end: `tests/test_network.py` exercises the
-  server, discovery and pairing in isolation, and `tests/test_client.py` drives
-  a real `pair()` → `call()` round-trip over loopback TLS (`net/client.py` 82%,
-  `net/server.py` 78%).
+  server and protocol in isolation; `tests/test_client.py` drives a real
+  `pair()` → `call()` round-trip over loopback TLS (`net/client.py` 82%,
+  `net/server.py` 78%); and `tests/test_discovery.py` runs a real multicast
+  broadcaster → browser round-trip (`net/discovery.py` 86%).
 - `bootstrap.py` reads 0% under pytest only because the audit exercises it in a
   **subprocess** — the `boot` check measures real cold-start time, which pytest
   coverage cannot see.
