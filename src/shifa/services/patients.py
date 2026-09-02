@@ -419,7 +419,9 @@ class PatientService(BaseService):
     def statistics(self) -> dict[str, Any]:
         total = self.count("is_archived = 0")
         today_text = to_db_date(today())
-        new_today = self.count("date(created_at) = ?", (today_text,))
+        # substr() keeps the stored local date; bare date() would normalise
+        # the +05:00 offset to UTC and misfile the first five hours of the day.
+        new_today = self.count("date(substr(created_at,1,10)) = ?", (today_text,))
         by_gender = self.db.query(
             "SELECT gender, COUNT(*) AS n FROM patients WHERE is_archived = 0 "
             "GROUP BY gender ORDER BY n DESC")

@@ -220,3 +220,52 @@ def test_reports_require_their_own_permission(anonymous_clinic):
     for key, _title, _permission in REPORTS:
         with pytest.raises(ShifaError):
             anonymous_clinic.context.reports.run(key)
+
+
+# ---------------------------------------------------------------------------
+# regression: SQLite's date()/strftime() normalise an ISO-8601 offset to UTC,
+# but created_at is stored in Asia/Karachi and compared against a Karachi-local
+# date. Between 00:00 and 05:00 local time, "new patients today" read 0.
+# ---------------------------------------------------------------------------
+
+
+def test_a_patient_registered_just_after_local_midnight_counts_as_today(clinic):
+    """The bug only bites in the first five hours of the local day, so pin the
+    stored timestamp explicitly rather than depending on when the suite runs."""
+    from shifa.core.timeutil import today
+
+    patient_id = clinic.context.patients.register({
+        "first_name": "Sana", "last_name": "Wazir", "gender": "female",
+        "dob": "1995-06-30", "cnic": "17301-3131313-3", "phone": "03003131313",
+    })
+    day = today().isoformat()
+    # 00:01 local == 19:01 UTC the previous day: bare date() would misfile it.
+    clinic.db.execute("UPDATE patients SET created_at = ? WHERE id = ?",
+                      (f"{day}T00:01:00+05:00", patient_id))
+
+    report = clinic.context.reports.run("daily_summary", day=day)
+    assert report["patients"]["new"] == 1, (
+        "a patient registered at 00:01 local must count on the local day")
+
+    stats = clinic.context.patients.statistics()
+    assert stats["new_today"] >= 1, (
+        "patients.statistics() used the same UTC-normalising query")
+
+
+def test_patients_grouped_by_month_use_the_local_date(clinic):
+    from shifa.core.timeutil import today
+
+    patient_id = clinic.context.patients.register({
+        "first_name": "Omar", "last_name": "Khattak", "gender": "male",
+        "dob": "1980-12-01", "cnic": "17301-9090909-9", "phone": "03009090909",
+    })
+    day = today()
+    # First minute of the local month boundary rolls back a month under UTC.
+    clinic.db.execute("UPDATE patients SET created_at = ? WHERE id = ?",
+                      (f"{day.isoformat()}T00:01:00+05:00", patient_id))
+
+    report = clinic.context.reports.run(
+        "patients", since=day.replace(day=1), until=day)
+    months = {str(row["month"]) for row in report["by_month"]}
+    assert f"{day.year}-{day.month:02d}" in months, (
+        f"expected the patient in {day.year}-{day.month:02d}, got {months}")

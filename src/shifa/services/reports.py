@@ -58,7 +58,8 @@ class ReportService:
             "appointments": AppointmentService(self.ctx).statistics(day_text),
             "patients": {
                 "new": int(self.db.scalar(
-                    "SELECT COUNT(*) FROM patients WHERE date(created_at) = ?",
+                    "SELECT COUNT(*) FROM patients "
+                    "WHERE date(substr(created_at,1,10)) = ?",
                     (day_text,), 0) or 0),
                 "seen": int(self.db.scalar(
                     "SELECT COUNT(DISTINCT patient_id) FROM encounters WHERE visit_date = ?",
@@ -127,8 +128,10 @@ class ReportService:
         start = to_db_date(since or (today() - timedelta(days=365)))
         end = to_db_date(until or today())
         by_month = self.db.query(
-            "SELECT strftime('%Y-%m', created_at) AS month, COUNT(*) AS n FROM patients "
-            "WHERE date(created_at) BETWEEN ? AND ? GROUP BY month ORDER BY month",
+            "SELECT strftime('%Y-%m', substr(created_at,1,10)) AS month, "
+            "COUNT(*) AS n FROM patients "
+            "WHERE date(substr(created_at,1,10)) BETWEEN ? AND ? "
+            "GROUP BY month ORDER BY month",
             (start, end))
         by_gender = self.db.query(
             "SELECT gender, COUNT(*) AS n FROM patients WHERE is_archived = 0 "
