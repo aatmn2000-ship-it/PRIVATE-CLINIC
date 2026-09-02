@@ -8,6 +8,7 @@ error highlighting.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import QDate, Qt
@@ -26,11 +27,14 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from shifa.core.logging_setup import get_logger
 from shifa.core.timeutil import from_db_date, today
 from shifa.core.validation import Field, from_paisa
 from shifa.ui.i18n import get_translator
 
 __all__ = ["FieldEditor", "FormBuilder"]
+
+_LOG = get_logger("ui.forms")
 
 
 class FieldEditor:
@@ -39,11 +43,46 @@ class FieldEditor:
     def __init__(self, field: Field, translator=None) -> None:
         self.field = field
         self.tr = translator or get_translator()
+        self._listeners: list[Callable[[], None]] = []
+        self._suppress = 0
         self.widget = self._build()
         self.error_label = QLabel("")
         self.error_label.setProperty("role", "danger")
         self.error_label.setVisible(False)
         self.error_label.setWordWrap(True)
+        self._connect_change_signal()
+
+    # ------------------------------------------------------------------
+    def on_change(self, callback: Callable[[], None]) -> None:
+        """Run ``callback`` whenever the user edits this field."""
+        self._listeners.append(callback)
+
+    def _connect_change_signal(self) -> None:
+        """Watch the signal that fires on user input for this widget type."""
+        widget = self.widget
+        if isinstance(widget, QComboBox):
+            widget.currentIndexChanged.connect(self._emit_change)
+        elif isinstance(widget, QCheckBox):
+            widget.toggled.connect(self._emit_change)
+        elif isinstance(widget, QPlainTextEdit):
+            widget.textChanged.connect(self._emit_change)
+        elif isinstance(widget, (QDoubleSpinBox, QSpinBox)):
+            widget.valueChanged.connect(self._emit_change)
+        elif isinstance(widget, QDateEdit):
+            widget.dateChanged.connect(self._emit_change)
+        elif isinstance(widget, QLineEdit):
+            widget.textChanged.connect(self._emit_change)
+
+    def _emit_change(self, *_args: Any) -> None:
+        # Loading or clearing a record writes through set_value(); that is not
+        # user input and must not mark the form dirty.
+        if self._suppress:
+            return
+        for callback in self._listeners:
+            try:
+                callback()
+            except Exception:
+                _LOG.exception("form change listener failed")
 
     # ------------------------------------------------------------------
     def _build(self) -> QWidget:
@@ -128,6 +167,13 @@ class FieldEditor:
         return widget.text().strip()
 
     def set_value(self, value: Any) -> None:
+        self._suppress += 1
+        try:
+            self._apply_value(value)
+        finally:
+            self._suppress -= 1
+
+    def _apply_value(self, value: Any) -> None:
         kind = self.field.kind
         widget = self.widget
         if value is None:
@@ -206,6 +252,16 @@ class FormBuilder(QWidget):
         layout.addStretch(1)
 
     # ------------------------------------------------------------------
+    def on_change(self, callback: Callable[[], None]) -> None:
+        """Run ``callback`` when the user edits any field.
+
+        This is what makes the periodic autosave actually fire: without it
+        nothing notices that the user has typed, so the journal is only
+        written when the module is closed.
+        """
+        for editor in self.editors.values():
+            editor.on_change(callback)
+
     def values(self) -> dict[str, Any]:
         return {name: editor.value() for name, editor in self.editors.items()}
 

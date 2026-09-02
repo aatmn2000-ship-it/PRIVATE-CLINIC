@@ -218,6 +218,8 @@ class RecordModule(BaseModule):
         form_layout.setSpacing(8)
         if self.form_fields:
             self.form = FormBuilder(self.form_fields, translator=self.tr)
+            # Typing must start the periodic autosave; nothing else observes it.
+            self.form.on_change(self.mark_dirty)
             form_layout.addWidget(self.form)
         buttons = QHBoxLayout()
         self.save_button = QPushButton(self.tr.tr("action.save"))

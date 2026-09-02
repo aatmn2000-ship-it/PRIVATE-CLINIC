@@ -337,6 +337,128 @@ def test_a_record_module_instantiates_against_a_real_context(qapp, clinic):
     module.shutdown()
 
 
+def test_typing_into_a_form_starts_the_periodic_autosave(qapp, clinic, tmp_path):
+    """Editing must be journaled every few seconds, not only on close.
+
+    RecordModule.mark_dirty() was the only thing that started the autosave
+    timer, and nothing ever called it: FormBuilder connected no change signal
+    at all. Verified before the fix - after typing and waiting two intervals,
+    _dirty was still False, no timer existed and pending_count() was 0, so a
+    crash mid-record lost everything typed since the last explicit save.
+    """
+    import time
+
+    from shifa.core.autosave import AutoSaveManager
+    from shifa.core.lazy import ModuleRegistry
+    from shifa.ui.modules.patients import PatientsModule
+
+    manager = AutoSaveManager(tmp_path / "autosave", interval_sec=1)
+    previous = getattr(clinic.context, "autosave", None)
+    clinic.context.autosave = manager
+    manager.start()
+    module = PatientsModule(clinic.context, ModuleRegistry(BUILTIN_MODULES).get("patients"))
+    try:
+        _ = module.widget
+        assert module._dirty is False
+        assert module._autosave_timer is None
+
+        # The user types.
+        module.form.editors["first_name"].widget.setText("Ayesha")
+        assert module._dirty is True, "typing must mark the form dirty"
+        assert module._autosave_timer is not None, "typing must start the autosave timer"
+
+        # Wait for the durable evidence, not pending_count(): that counter is
+        # bumped by mark_dirty() with no I/O, so it says nothing about whether
+        # the timer actually fired and wrote the journal.
+        deadline = time.monotonic() + 8
+        while time.monotonic() < deadline and not manager.pending_recovery():
+            qapp.processEvents()
+            time.sleep(0.05)
+
+        recovered = manager.pending_recovery()
+        assert recovered, "the timer must write the journal to disk on the interval"
+        assert recovered[0].payload.get("first_name") == "Ayesha"
+        assert manager.pending_count() == 1
+    finally:
+        manager.stop()
+        clinic.context.autosave = previous
+        module.shutdown()
+
+
+def test_loading_a_record_does_not_count_as_an_edit(qapp, clinic, tmp_path):
+    """Populating a form programmatically must not mark it dirty.
+
+    Otherwise every time a user opened a record the autosave journal would fill
+    with copies of data that was never touched.
+    """
+    from shifa.core.autosave import AutoSaveManager
+    from shifa.core.lazy import ModuleRegistry
+    from shifa.ui.modules.patients import PatientsModule
+
+    manager = AutoSaveManager(tmp_path / "autosave", interval_sec=1)
+    previous = getattr(clinic.context, "autosave", None)
+    clinic.context.autosave = manager
+    module = PatientsModule(clinic.context, ModuleRegistry(BUILTIN_MODULES).get("patients"))
+    try:
+        _ = module.widget
+        module._dirty = False
+        module.form.set_values({"first_name": "Bilal", "gender": "male"})
+        assert module._dirty is False
+        assert module._autosave_timer is None
+        module.form.clear()
+        assert module._dirty is False
+    finally:
+        manager.stop()
+        clinic.context.autosave = previous
+        module.shutdown()
+
+
+def test_every_editor_kind_reports_user_edits(qapp):
+    """The change hook must cover each widget the builder can produce."""
+    from shifa.core.validation import Field
+    from shifa.ui.widgets.forms import FormBuilder
+
+    fields = [
+        Field(name="text", kind="text", label="Text"),
+        Field(name="choice", kind="choice", label="Choice", choices=("a", "b")),
+        Field(name="flag", kind="bool", label="Flag"),
+        Field(name="notes", kind="multiline", label="Notes"),
+        Field(name="amount", kind="money", label="Amount"),
+        Field(name="qty", kind="integer", label="Qty"),
+        Field(name="when", kind="date", label="When"),
+    ]
+    form = FormBuilder(fields)
+    hits: list[str] = []
+    form.on_change(lambda: hits.append("x"))
+
+    from PySide6.QtWidgets import (
+        QCheckBox,
+        QComboBox,
+        QDateEdit,
+        QDoubleSpinBox,
+        QLineEdit,
+        QPlainTextEdit,
+        QSpinBox,
+    )
+
+    checks = {
+        "text": (lambda e: e.setText("hi"), QLineEdit),
+        "choice": (lambda e: e.setCurrentIndex(2), QComboBox),
+        "flag": (lambda e: e.setChecked(True), QCheckBox),
+        "notes": (lambda e: e.setPlainText("hi"), QPlainTextEdit),
+        "amount": (lambda e: e.setValue(12.5), QDoubleSpinBox),
+        "qty": (lambda e: e.setValue(3), QSpinBox),
+        "when": (lambda e: e.setDate(e.date().addDays(1)), QDateEdit),
+    }
+    for name, (mutate, expected_type) in checks.items():
+        editor = form.editors[name]
+        assert isinstance(editor.widget, expected_type), name
+        before = len(hits)
+        mutate(editor.widget)
+        assert len(hits) > before, f"editing {name} did not fire a change notification"
+    form.deleteLater()
+
+
 def test_urdu_mirrors_the_layout_direction(qapp):
     """Urdu is read right to left, so the interface has to be mirrored too.
 
