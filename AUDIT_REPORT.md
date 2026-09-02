@@ -1,6 +1,6 @@
 # Clinic Management System - Audit Report
 
-Generated 2026-09-02 21:19 UTC on Linux-6.1.158+-x86_64-with-glibc2.36
+Generated 2026-09-02 22:03 UTC on Linux-6.1.158+-x86_64-with-glibc2.36
 
 **Overall: WARN** - 6 passed, 2 warnings, 0 failed, 0 skipped.
 
@@ -10,12 +10,12 @@ Generated 2026-09-02 21:19 UTC on Linux-6.1.158+-x86_64-with-glibc2.36
 | --- | --- | --- | --- |
 | environment | PASS | Python 3.11.2 \| SQLite 3.40.1 \| PySide6 6.11.2 \| cryptography 50.0.1 | 0.06s |
 | schema | PASS | 49 tables, 49 indexes, 8 triggers, schema v1, wal journal | 0.09s |
-| boot | PASS | 251.9 ms cold start (budget 2500 ms), tier=modest | 0.21s |
+| boot | PASS | 269.6 ms cold start (budget 2500 ms), tier=modest | 0.22s |
 | structure | PASS | 17211 LOC \| 13 lazy modules \| 5 packages \| 13 UI modules | 0.06s |
-| resilience | PASS | backup verify/restore, autosave journal and crash guard all round-trip | 0.13s |
-| tests | PASS | 455 passed in 98.98s (0:01:38), 79.8% coverage | 99.73s |
-| lint | WARN | 266 finding(s) | 0.07s |
-| security | WARN | 14376 LOC scanned \| HIGH 0, MEDIUM 25, LOW 49 | 1.87s |
+| resilience | PASS | backup verify/restore, autosave journal and crash guard all round-trip | 0.15s |
+| tests | PASS | 455 passed in 108.32s (0:01:48), 79.9% coverage | 109.21s |
+| lint | WARN | 266 finding(s) | 0.08s |
+| security | WARN | 14376 LOC scanned \| HIGH 0, MEDIUM 25, LOW 49 | 2.21s |
 
 ## Detail
 
@@ -51,12 +51,12 @@ Python 3.11.2 \| SQLite 3.40.1 \| PySide6 6.11.2 \| cryptography 50.0.1
 
 ### boot - PASS
 
-251.9 ms cold start (budget 2500 ms), tier=modest
+269.6 ms cold start (budget 2500 ms), tier=modest
 
 | Metric | Value |
 | --- | --- |
-| timings | environment=11.7, logging=0.0, crash_guard=54.3, database=40.0, services=12.2, resilience=5.4, scheduler=0.0, network=0.0, total=128.3 |
-| total_ms | 251.9 |
+| timings | environment=12.7, logging=0.0, crash_guard=57.7, database=42.9, services=13.3, resilience=5.8, scheduler=0.0, network=0.0, total=137.2 |
+| total_ms | 269.6 |
 | first_run | True |
 | safe_mode | False |
 | tier | modest |
@@ -88,11 +88,11 @@ backup verify/restore, autosave journal and crash guard all round-trip
 
 ### tests - PASS
 
-455 passed in 98.98s (0:01:38), 79.8% coverage
+455 passed in 108.32s (0:01:48), 79.9% coverage
 
 | Metric | Value |
 | --- | --- |
-| coverage_pct | 79.8 |
+| coverage_pct | 79.9 |
 | passed | 455 |
 | failed | 0 |
 | errors | 0 |

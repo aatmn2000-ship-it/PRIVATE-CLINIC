@@ -8,10 +8,17 @@ on a single PC or across a small LAN with one server and several workstations.
 
 No cloud, no subscription, no telemetry. Patient data never leaves the building.
 
+> **Just want to install and use it?** This file is the engineering overview.
+> For step-by-step instructions see **[docs/INSTALL.md](docs/INSTALL.md)**
+> (installation, LAN setup, configuration, uninstall) and
+> **[docs/USER_GUIDE.md](docs/USER_GUIDE.md)** (day-to-day use for clinic
+> staff).
+
 ---
 
 ## Contents
 
+- [Installation and user guides](docs/) — start here if you are setting the clinic up
 - [Why this stack](#why-this-stack)
 - [Install](#install)
 - [Running it](#running-it)
