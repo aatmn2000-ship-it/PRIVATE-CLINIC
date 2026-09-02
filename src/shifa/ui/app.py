@@ -7,7 +7,7 @@ import time
 
 from shifa.constants import APP_DISPLAY_NAME, ORG_DOMAIN, ORG_NAME, SPLASH_MIN_VISIBLE_MS
 from shifa.core.logging_setup import get_logger
-from shifa.ui.i18n import get_translator
+from shifa.ui.i18n import apply_layout_direction, get_translator
 
 __all__ = ["launch"]
 
@@ -104,9 +104,15 @@ def launch(argv: list[str] | None = None, *, safe_mode: bool = False,
     translator.set_language(settings.resolved_language())
     apply_theme(app, settings.resolved_theme(),
                 font_size=11, scale=settings.locale.font_scale)
-    translator.on_change(lambda lang: apply_theme(
-        app, "dark" if lang == "ur" and settings.locale.theme == "auto"
-        else settings.resolved_theme()))
+    # Mirror the whole interface for Urdu, and re-mirror on every switch.
+    apply_layout_direction(app, translator.language)
+
+    def _on_language_changed(language: str) -> None:
+        apply_layout_direction(app, language)
+        apply_theme(app, "dark" if language == "ur" and settings.locale.theme == "auto"
+                    else settings.resolved_theme())
+
+    translator.on_change(_on_language_changed)
 
     if result.first_run:
         if not _first_run(app, result):

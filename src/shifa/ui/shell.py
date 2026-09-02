@@ -30,7 +30,7 @@ from PySide6.QtWidgets import (
 from shifa.core.exceptions import ModuleLoadError
 from shifa.core.lazy import ModuleHost, ModuleRegistry, import_module_class
 from shifa.core.logging_setup import get_logger
-from shifa.ui.i18n import get_translator
+from shifa.ui.i18n import apply_layout_direction, get_translator, set_language
 from shifa.ui.modules._base import ModuleErrorCard
 
 __all__ = ["ShellWindow"]
@@ -51,6 +51,8 @@ class ShellWindow(QMainWindow):
         self.backups = backups
         self.started_at = time.monotonic()
         self._nav_buttons: dict[str, Any] = {}
+        self._nav_specs: dict[str, Any] = {}
+        self._nav_group_labels: dict[str, QLabel] = {}
         self._status_widgets: dict[str, QLabel] = {}
 
         # Expose the resilience managers to modules without a circular import.
@@ -67,6 +69,9 @@ class ShellWindow(QMainWindow):
         self.setWindowTitle(self.tr.tr("app.name"))
         self.resize(1360, 860)
         self._build()
+        # Mirror the chrome for Urdu even when the shell is created outside the
+        # launcher (tests, or embedding in another window).
+        apply_layout_direction(self, self.tr.language)
         self._start_heartbeats()
 
     # ------------------------------------------------------------------
@@ -109,27 +114,83 @@ class ShellWindow(QMainWindow):
         layout.setContentsMargins(0, 8, 0, 8)
         layout.setSpacing(2)
 
-        brand = QLabel(self.tr.tr("app.name"))
-        brand.setObjectName("NavBrand")
-        brand.setWordWrap(True)
-        tagline = QLabel(self.tr.tr("app.tagline"))
-        tagline.setObjectName("NavGroup")
-        layout.addWidget(brand)
-        layout.addWidget(tagline)
+        self._brand = QLabel(self.tr.tr("app.name"))
+        self._brand.setObjectName("NavBrand")
+        self._brand.setWordWrap(True)
+        self._tagline = QLabel(self.tr.tr("app.tagline"))
+        self._tagline.setObjectName("NavGroup")
+        layout.addWidget(self._brand)
+        layout.addWidget(self._tagline)
 
         rbac = self.context.rbac()
         for group, specs in self.registry.groups(lambda p: rbac.can(p)).items():
             label = QLabel(self.tr.tr(f"nav.{group}"))
             label.setObjectName("NavGroup")
             layout.addWidget(label)
+            self._nav_group_labels[group] = label
             for spec in specs:
                 button = self._nav_button(spec)
                 layout.addWidget(button)
                 self._nav_buttons[spec.id] = button
+                self._nav_specs[spec.id] = spec
         layout.addStretch(1)
+        layout.addWidget(self._language_toggle())
 
         rail.setWidget(inner)
         return rail
+
+    def _language_toggle(self):
+        """A button that switches English/Urdu and mirrors the layout."""
+        from PySide6.QtWidgets import QPushButton
+
+        button = QPushButton(self._language_label())
+        button.setObjectName("NavButton")
+        button.setToolTip("English / \u0627\u0631\u062f\u0648")
+        button.clicked.connect(self.toggle_language)
+        self._language_button = button
+        return button
+
+    def _language_label(self) -> str:
+        # Offer the *other* language, so the button reads as an action.
+        return "\u0627\u0631\u062f\u0648" if self.tr.language == "en" else "English"
+
+    # ------------------------------------------------------------------
+    def toggle_language(self) -> str:
+        """Switch the interface language at runtime, without restarting.
+
+        Qt does not re-read the catalogue on its own, so the window re-applies
+        every catalogue-driven string itself. The layout direction is set on
+        this window, which propagates to every child that has not pinned its
+        own direction - including modules loaded after the switch.
+        """
+        target = "ur" if self.tr.language == "en" else "en"
+        set_language(target)
+        apply_layout_direction(self, target)
+        self.retranslate()
+        self._persist_language(target)
+        return target
+
+    def retranslate(self) -> None:
+        """Re-apply catalogue strings to the shell chrome."""
+        self.setWindowTitle(self.tr.tr("app.name"))
+        self._brand.setText(self.tr.tr("app.name"))
+        self._tagline.setText(self.tr.tr("app.tagline"))
+        for group, label in self._nav_group_labels.items():
+            label.setText(self.tr.tr(f"nav.{group}"))
+        for module_id, button in self._nav_buttons.items():
+            spec = self._nav_specs[module_id]
+            button.setText(f"{spec.icon}  {self.tr.tr(f'module.{module_id}')}")
+        self._language_button.setText(self._language_label())
+        self._update_status()
+
+    def _persist_language(self, language: str) -> None:
+        """Remember the choice so the next start-up opens in the same language."""
+        try:
+            self.context.settings.locale.language = language
+            self.context.settings.save_persisted()
+        except Exception:
+            # A read-only config directory must not break the switch itself.
+            _LOG.exception("could not persist the language choice")
 
     def _nav_button(self, spec):
         from PySide6.QtWidgets import QPushButton

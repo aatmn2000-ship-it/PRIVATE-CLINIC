@@ -20,6 +20,7 @@ from typing import Any
 __all__ = [
     "LANGUAGES",
     "Translator",
+    "apply_layout_direction",
     "current_language",
     "get_translator",
     "set_language",
@@ -347,3 +348,30 @@ def set_language(language: str) -> str:
 
 def current_language() -> str:
     return get_translator().language
+
+
+def apply_layout_direction(target: Any, language: str | None = None) -> bool:
+    """Mirror ``target`` for right-to-left languages.
+
+    Urdu is read right to left, so the interface has to be mirrored too, not
+    merely re-fonted: navigation moves to the right edge, tables run right to
+    left, and form labels sit on the right. Setting the direction on the
+    :class:`~PySide6.QtWidgets.QApplication` propagates to every widget that
+    has not pinned its own direction (the Qt default is
+    ``LayoutDirectionAuto``), so one call covers the whole interface -
+    including lazily loaded modules that are created afterwards.
+
+    ``target`` may be the application or any widget, which makes this usable
+    both from the launcher and from a test. Returns ``True`` when the result
+    is right-to-left.
+    """
+    from PySide6.QtCore import Qt
+
+    resolved = language or get_translator().language
+    rtl = Translator.resolve(resolved) == "ur"
+    direction = Qt.RightToLeft if rtl else Qt.LeftToRight
+    # Only touch the direction when it actually changes; Qt otherwise fires
+    # a layout-direction-changed event through the whole widget tree.
+    if target.layoutDirection() != direction:
+        target.setLayoutDirection(direction)
+    return rtl

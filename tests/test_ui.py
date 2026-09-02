@@ -337,6 +337,111 @@ def test_a_record_module_instantiates_against_a_real_context(qapp, clinic):
     module.shutdown()
 
 
+def test_urdu_mirrors_the_layout_direction(qapp):
+    """Urdu is read right to left, so the interface has to be mirrored too.
+
+    Nothing in the source ever called setLayoutDirection: the behaviour was
+    described in the i18n docstring and asserted nowhere, so switching to Urdu
+    re-fonted the text while leaving the whole layout running left to right.
+    """
+    from PySide6.QtCore import Qt
+    from PySide6.QtWidgets import QWidget
+
+    from shifa.ui.i18n import apply_layout_direction, set_language
+
+    widget = QWidget()
+    try:
+        set_language("en")
+        assert apply_layout_direction(widget) is False
+        assert widget.layoutDirection() == Qt.LeftToRight
+        assert widget.isRightToLeft() is False
+
+        set_language("ur")
+        assert apply_layout_direction(widget) is True
+        assert widget.layoutDirection() == Qt.RightToLeft
+        assert widget.isRightToLeft() is True
+    finally:
+        set_language("en")
+        apply_layout_direction(widget, "en")
+        widget.deleteLater()
+
+
+def test_the_mirroring_reaches_child_widgets(qapp):
+    """Setting it on the container must cover widgets added later too."""
+    from PySide6.QtWidgets import QLabel, QVBoxLayout, QWidget
+
+    from shifa.ui.i18n import apply_layout_direction
+
+    parent = QWidget()
+    try:
+        apply_layout_direction(parent, "ur")
+        child = QLabel("x")
+        QVBoxLayout(parent).addWidget(child)
+        # Children default to LayoutDirectionAuto, so they inherit the mirror.
+        assert child.isRightToLeft() is True
+    finally:
+        apply_layout_direction(parent, "en")
+        parent.deleteLater()
+
+
+def test_the_shell_toggles_language_and_mirrors_at_runtime(qapp, clinic, tmp_path):
+    """The English/Urdu toggle must switch live, without a restart."""
+    from PySide6.QtWidgets import QLabel
+
+    from shifa.core.autosave import AutoSaveManager
+    from shifa.ui.i18n import set_language
+    from shifa.ui.shell import ShellWindow
+
+    set_language("en")
+    window = ShellWindow(clinic.context,
+                         autosave=AutoSaveManager(tmp_path / "autosave", interval_sec=5))
+    try:
+        assert window.isRightToLeft() is False
+        assert window._brand.text() == "Shifa Clinic Suite"
+        english_group = list(window._nav_group_labels.values())[0].text()
+
+        assert window.toggle_language() == "ur"
+
+        # Layout mirrored.
+        assert window.isRightToLeft() is True
+        # Every catalogue-driven label re-read, not just the font swapped.
+        assert window._brand.text() != "Shifa Clinic Suite"
+        assert list(window._nav_group_labels.values())[0].text() != english_group
+        assert window._nav_buttons, "the navigation rail must still be populated"
+        # No label may be left showing a raw catalogue key.
+        for label in window.findChildren(QLabel):
+            assert "." not in label.text() or " " in label.text(), (
+                f"{label.text()!r} looks like an untranslated key")
+        # The choice is remembered for the next start-up.
+        assert clinic.settings.locale.language == "ur"
+
+        assert window.toggle_language() == "en"
+        assert window.isRightToLeft() is False
+        assert window._brand.text() == "Shifa Clinic Suite"
+    finally:
+        set_language("en")
+        window.host.unload_all(force=True)
+        window.close()
+
+
+def test_the_language_toggle_button_offers_the_other_language(qapp, clinic, tmp_path):
+    from shifa.core.autosave import AutoSaveManager
+    from shifa.ui.i18n import set_language
+    from shifa.ui.shell import ShellWindow
+
+    set_language("en")
+    window = ShellWindow(clinic.context,
+                         autosave=AutoSaveManager(tmp_path / "autosave", interval_sec=5))
+    try:
+        assert window._language_label() == "\u0627\u0631\u062f\u0648"
+        window.toggle_language()
+        assert window._language_label() == "English"
+    finally:
+        set_language("en")
+        window.host.unload_all(force=True)
+        window.close()
+
+
 def test_shell_navigates_and_unloads_modules(qapp, clinic, tmp_path):
     """Switching sections must load one module and drop the old one."""
     from shifa.core.autosave import AutoSaveManager
