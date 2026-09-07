@@ -1,0 +1,56 @@
+# ---------------------------------------------------------------------------
+# Warden project configuration (https://warden-scan - see docs/SECURITY.md)
+#
+# `warden scan .` reads this file automatically. It tunes the scan for this
+# codebase and records, with a mandatory note, every finding we choose to
+# suppress. Suppression is a trust decision: keep the notes accurate and
+# re-verify a suppression when the referenced code changes (line numbers
+# drift; the note exists so a future reviewer can re-justify it in seconds).
+# ---------------------------------------------------------------------------
+
+[scan]
+# This is a Python/PySide6 desktop app + SQLite: no JS, no containers, no IaC.
+# gitleaks runs when its binary is present and is skipped otherwise.
+scanners = ["detect-secrets", "gitleaks", "bandit", "semgrep", "pip-audit"]
+
+# CI fails (exit 1) on HIGH or above; MEDIUM/LOW stay visible in the report.
+fail_on = "high"
+
+# Keep the human-readable report focused.
+max_details = 100
+
+# --- Suppressions (known false positives / by-design patterns) -------------
+
+[[suppress]]
+scanner = "semgrep"
+rule = "warden-py-os-system"
+file = "src/shifa/environment.py"
+line = 250
+note = "macOS dark-mode probe: os.popen with a compile-time constant command; no user input can reach it. (Re-verify if the command string ever becomes dynamic.)"
+
+[[suppress]]
+scanner = "detect-secrets"
+rule = "Base64 High Entropy String"
+file = "src/shifa/security/passwords.py"
+line_range = [60, 85]
+note = "Password-generator character alphabets (character sets, deliberately high-entropy). Not credentials."
+
+[[suppress]]
+scanner = "detect-secrets"
+rule = "Base64 High Entropy String"
+file = "src/shifa/net/server.py"
+line_range = [475, 495]
+note = "Pairing-code alphabet (character set). Not a credential."
+
+[[suppress]]
+scanner = "detect-secrets"
+rule = "Secret Keyword"
+file = "tests/*"
+note = "Deliberate test-fixture credentials inside the test suite. If a REAL credential pattern ever appears here, remove this suppression and rotate the value."
+
+[[suppress]]
+scanner = "detect-secrets"
+rule = "Secret Keyword"
+file = "src/shifa/ui/i18n.py"
+line = 84
+note = "UI translation key string (\"login.password\": \"Password\"), not a credential."

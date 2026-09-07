@@ -1,0 +1,50 @@
+name: Warden security scan
+
+# Automated security scan on every push/PR. Warden reads warden.toml at the
+# repo root (scanners, fail-on policy, documented suppressions) and uploads
+# SARIF to GitHub Code Scanning. See docs/SECURITY.md.
+#
+# REQUIREMENT: the Warden scanner must be published where this checkout can
+# fetch it. Until https://github.com/aatmn2000-ship-it/warden exists, set
+# WARDEN_SOURCE to wherever you host it (or vendor it).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  warden:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install Warden + Python scanners
+        env:
+          WARDEN_SOURCE: "https://github.com/aatmn2000-ship-it/warden"
+        run: |
+          pip install "git+${WARDEN_SOURCE}@main"
+          pip install bandit semgrep pip-audit detect-secrets
+          warden doctor
+
+      - name: Scan (project config: warden.toml)
+        # Optional LLM: set WARDEN_API_KEY / WARDEN_BASE_URL / WARDEN_MODEL in
+        # repo secrets/vars to get model-written explanations + review.
+        # Without a key the offline heuristic engine is used (still scored).
+        run: warden scan . --fail-on high --out warden-report
+        env:
+          WARDEN_API_KEY: ${{ secrets.WARDEN_API_KEY }}
+          WARDEN_BASE_URL: ${{ vars.WARDEN_BASE_URL }}
+          WARDEN_MODEL: ${{ vars.WARDEN_MODEL }}
+
+      - name: Upload SARIF to GitHub Code Scanning
+        if: always()
+        uses: github/codeql-action/upload-sarif@v3
+        with:
+          sarif_file: warden-report/warden-report.sarif
