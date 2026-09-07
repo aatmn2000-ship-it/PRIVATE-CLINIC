@@ -13,6 +13,10 @@
 # gitleaks runs when its binary is present and is skipped otherwise.
 scanners = ["detect-secrets", "gitleaks", "bandit", "semgrep", "pip-audit"]
 
+# Keep the vendored Warden scanner itself out of its own scan (vendored
+# third-party code - same category as node_modules; see tools/warden/).
+exclude = ["tools/warden"]
+
 # CI fails (exit 1) on HIGH or above; MEDIUM/LOW stay visible in the report.
 fail_on = "high"
 

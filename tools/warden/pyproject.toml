@@ -1,0 +1,70 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+# ---------------------------------------------------------------------------
+# VENDORED COPY of Warden (the AI-powered security scanner for this project).
+#
+# Source: the Warden development checkout, commit db8cc4f, vendored
+#         2026-09-07.
+#         - db8cc4f "exclude: support relative directory prefixes"
+#         - 1b29080 "[scan] exclude = directory names kept out of the scan"
+#           (scope control for vendored third-party code)
+#         - d204763 "Project config (warden.toml) + documented suppressions,
+#           bandit config pass-through, SQL rule refinement"
+#
+# Why vendored: Warden has no public home yet, and CI needs a source it can
+# always fetch from this checkout. Vendoring keeps the whole tool chain
+# in-house - no hosting, no extra credentials, and the scanner stays private
+# alongside the code it scans.
+#
+# To upgrade Warden itself, re-copy `src/` and `pyproject.toml` from the
+# Warden development checkout at the new commit, bump the version and the
+# note above, and re-run `warden scan .` to confirm the baseline.
+# ---------------------------------------------------------------------------
+
+[project]
+name = "warden-scan"
+version = "0.1.0"
+description = "Warden - AI-powered automated security scanner for GitHub repositories. Orchestrates Bandit, Semgrep, Gitleaks/detect-secrets, pip-audit, npm audit, Trivy and Checkov, then uses an LLM (or an offline heuristic engine) to explain, prioritize and review findings. Vendored copy for the Private Clinic project."
+readme = "README.md"
+requires-python = ">=3.11"  # tomllib for warden.toml project configs
+license = { text = "MIT" }
+authors = [{ name = "Warden contributors" }]
+keywords = ["security", "scanning", "sast", "secrets", "dependencies", "llm", "github"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "Intended Audience :: System Administrators",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Security",
+    "Topic :: Software Development :: Quality Assurance",
+]
+# Warden's core is deliberately dependency-free (stdlib only).
+# The scanners it orchestrates are external tools - see README and `warden doctor`.
+dependencies = []
+
+[project.optional-dependencies]
+# Convenience: the most common Python-side scanners in one command.
+#   pip install "./tools/warden[scanners]"
+scanners = [
+    "bandit>=1.7",
+    "semgrep>=1.70",
+    "pip-audit>=2.6",
+    "detect-secrets>=1.5",
+]
+
+[project.scripts]
+warden = "warden.cli:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.package-data]
+warden = ["rules/*.yaml"]
+
+[tool.setuptools.packages.find]
+where = ["src"]

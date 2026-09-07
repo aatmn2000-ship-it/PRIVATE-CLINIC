@@ -24,11 +24,16 @@ CI (`.github/workflows/warden.yml`) runs the scan on every push to `main` and
 on every PR, **fails on HIGH or above**, and uploads the SARIF report to
 GitHub Code Scanning.
 
+Warden itself is **vendored in [`tools/warden/`](../tools/warden/)** (source
+commit `d204763`, MIT) — the scanner and everything it inspects stay private
+in one repository, and CI never depends on an external source. Upgrading it
+is a deliberate, documented re-vendor (see the vendored README).
+
 ## Running it locally
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install "warden-scan[scanners]"        # or your installed Warden
+pip install "./tools/warden[scanners]"     # Warden (vendored) + Python-side scanners
 warden doctor                              # which scanners are found
 warden scan .                              # uses warden.toml automatically
 # reports: warden-report/warden-report.{md,json,sarif}
@@ -46,8 +51,12 @@ warden scan . --llm llm
 
 ## Suppression policy
 
-Known false positives and by-design patterns are suppressed in `warden.toml`,
-**not** by deleting scanner output or editing tool internals. Rules:
+**Scope first, suppression second.** Paths that should never be scanned
+(vendored third-party code — currently `tools/warden`, the scanner itself)
+are listed in `[scan] exclude` in `warden.toml`; they are out of scope, not
+suppressed. Everything else that is knowingly acceptable is suppressed
+below. Suppressions live in `warden.toml`, **not** by deleting scanner
+output or editing tool internals. Rules:
 
 1. **Every suppression must carry a note** explaining why. The report renders
    the full suppression list, so a reviewer always sees what is being ignored.

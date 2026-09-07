@@ -4,9 +4,8 @@ name: Warden security scan
 # repo root (scanners, fail-on policy, documented suppressions) and uploads
 # SARIF to GitHub Code Scanning. See docs/SECURITY.md.
 #
-# REQUIREMENT: the Warden scanner must be published where this checkout can
-# fetch it. Until https://github.com/aatmn2000-ship-it/warden exists, set
-# WARDEN_SOURCE to wherever you host it (or vendor it).
+# Warden is VENDORED in tools/warden/ (source of truth for this project), so
+# CI always has an installable copy with no external dependency.
 
 on:
   push:
@@ -26,11 +25,10 @@ jobs:
           python-version: "3.11"
 
       - name: Install Warden + Python scanners
-        env:
-          WARDEN_SOURCE: "https://github.com/aatmn2000-ship-it/warden"
+        # Warden is vendored in tools/warden (private, in-repo source of
+        # truth); the [scanners] extra pulls the Python-side scanners.
         run: |
-          pip install "git+${WARDEN_SOURCE}@main"
-          pip install bandit semgrep pip-audit detect-secrets
+          pip install "./tools/warden[scanners]"
           warden doctor
 
       - name: Scan (project config: warden.toml)
