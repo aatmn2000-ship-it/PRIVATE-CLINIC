@@ -15,7 +15,10 @@ on:
 
 permissions:
   contents: read
-  # Required by github/codeql-action/upload-sarif for Code Scanning uploads.
+  # Required by github/codeql-action/upload-sarif: the SARIF upload itself
+  # needs security-events:write, and the action's workflow-run lookup needs
+  # actions:read (an explicit block revokes everything not listed).
+  actions: read
   security-events: write
 
 jobs:
