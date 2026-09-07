@@ -7,10 +7,11 @@ normalizes their findings, scores and explains them (LLM or the fully
 offline heuristic engine), and writes Markdown / JSON / **SARIF** reports.
 
 - **Version:** 0.1.0, vendored 2026-09-07 from the Warden development
-  checkout at commit `db8cc4f` (tests and build artifacts are not
+  checkout at commit `8d838af` (tests and build artifacts are not
   included). The vendored copy includes the `[scan] exclude` option,
   which keeps directory names (e.g. this vendored scanner itself) out of
-  the scan.
+  the scan, and emits SARIF with the exact `2.1.0` version string that
+  GitHub Code Scanning requires.
 - **License:** MIT — see [`LICENSE`](LICENSE).
 - **Why vendored:** Warden has no public home yet, and the scan config
   (`warden.toml`) plus this codebase are private. Keeping the scanner in

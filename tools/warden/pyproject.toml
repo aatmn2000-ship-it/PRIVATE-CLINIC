@@ -5,8 +5,9 @@ build-backend = "setuptools.build_meta"
 # ---------------------------------------------------------------------------
 # VENDORED COPY of Warden (the AI-powered security scanner for this project).
 #
-# Source: the Warden development checkout, commit db8cc4f, vendored
+# Source: the Warden development checkout, commit 8d838af, vendored
 #         2026-09-07.
+#         - 8d838af "report: SARIF version must be exactly 2.1.0"
 #         - db8cc4f "exclude: support relative directory prefixes"
 #         - 1b29080 "[scan] exclude = directory names kept out of the scan"
 #           (scope control for vendored third-party code)

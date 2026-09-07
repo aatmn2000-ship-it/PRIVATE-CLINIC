@@ -219,7 +219,8 @@ def render_sarif(report: ScanReport) -> str:
         rule.setdefault("defaultConfiguration", {"level": "warning"})
     doc = {
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
-        "version": "2.1.0.0",
+        "version": "2.1.0",  # SARIF 2.1.0 spec (and GitHub Code Scanning)
+        # require exactly "2.1.0" here.
         "runs": [{
             "tool": {
                 "driver": {
