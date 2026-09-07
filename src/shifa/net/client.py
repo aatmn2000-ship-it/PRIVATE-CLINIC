@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import ssl
 import threading
 import time
 import urllib.error
-import urllib.request
+import urllib.parse
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -16,12 +17,54 @@ from shifa.core.exceptions import DiscoveryError, NetworkError, PairingError
 from shifa.core.logging_setup import get_logger
 from shifa.net import protocol
 from shifa.net.discovery import DiscoveryBrowser, ServerAdvertisement
-from shifa.net.identity import machine_id
+from shifa.net.identity import fingerprint_of, machine_id
 
 __all__ = ["ClientStats", "ClinicClient", "ConnectionState"]
 
 _LOG = get_logger("net.client")
 _TIMEOUT_SEC = 10.0
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """HTTPSConnection that records the peer certificate at handshake time.
+
+    The CA chain check alone is not pinning: a certificate from the same
+    clinic CA - or from any CA the OS store happens to trust - would still
+    validate. Recording the DER the server actually presented lets the client
+    compare it against the fingerprint pinned at pairing time.
+    """
+
+    peer_cert_der: bytes | None = None
+
+    def connect(self) -> None:
+        super().connect()
+        try:
+            self.peer_cert_der = self.sock.getpeercert(binary_form=True) or None
+        except (OSError, ValueError):  # pragma: no cover - no cert presented
+            self.peer_cert_der = None
+
+
+def _https_request(method: str, url: str, body: bytes | None, *,
+                   context: ssl.SSLContext, timeout: float
+                   ) -> tuple[int, bytes, bytes | None]:
+    """Issue one HTTPS request; return ``(status, body, peer_certificate_der)``."""
+    parts = urllib.parse.urlsplit(url)
+    conn = _PinnedHTTPSConnection(parts.hostname or "localhost",
+                                  parts.port or 443, timeout=timeout,
+                                  context=context)
+    try:
+        conn.request(method, parts.path or "/", body=body,
+                     headers={"Content-Type": "application/json"})
+        response = conn.getresponse()
+        return response.status, response.read(), conn.peer_cert_der
+    finally:
+        conn.close()
+
+
+def _https_post(url: str, body: bytes, *, context: ssl.SSLContext,
+                timeout: float) -> tuple[int, bytes, bytes | None]:
+    """POST over TLS; return ``(status, response_body, peer_certificate_der)``."""
+    return _https_request("POST", url, body, context=context, timeout=timeout)
 
 
 @dataclass(slots=True)
@@ -123,7 +166,9 @@ class ClinicClient:
     def _save_identity(self, advertisement: ServerAdvertisement) -> None:
         self.identity_path.write_text(json.dumps({
             "hostname": advertisement.hostname, "port": advertisement.port,
-            "fingerprint": advertisement.fingerprint, "clinic": advertisement.clinic,
+            # Persist the fingerprint that was verified in the handshake.
+            "fingerprint": self.pinned_fingerprint or advertisement.fingerprint,
+            "clinic": advertisement.clinic,
             "machine_id": advertisement.machine_id, "address": advertisement.address,
         }, indent=2), encoding="utf-8")
 
@@ -158,7 +203,16 @@ class ClinicClient:
     # ------------------------------------------------------------------
     def pair(self, code: str, advertisement: ServerAdvertisement | None = None,
              *, server_ca_pem: bytes | None = None) -> str:
-        """Exchange a pairing code for a client certificate."""
+        """Exchange a pairing code for a client certificate.
+
+        The pairing channel is deliberately unverified by CA chain - no trust
+        exists yet. What IS verified: the TLS certificate the server actually
+        presents must be the one it advertised in its discovery beacon, and
+        the pairing response must carry that same certificate. An interceptor
+        that terminates TLS with a different certificate fails both checks;
+        the remaining trust step (comparing the fingerprint against what the
+        server screen shows) is performed by the operator.
+        """
         target = advertisement or self.server
         if target is None:
             raise DiscoveryError("No clinic server has been selected")
@@ -169,21 +223,46 @@ class ClinicClient:
                               "hostname": self._hostname()}).encode("utf-8")
         url = f"https://{target.address or target.hostname}:{target.port}/pair"
         try:
-            with urllib.request.urlopen(
-                    urllib.request.Request(url, data=payload, method="POST",
-                                           headers={"Content-Type": "application/json"}),
-                    timeout=self.timeout, context=context) as response:
-                body = json.loads(response.read().decode("utf-8"))
-        except urllib.error.URLError as exc:
+            status, raw, peer_der = _https_post(url, payload, context=context,
+                                                timeout=self.timeout)
+        except ssl.SSLError as exc:
+            raise PairingError("Could not complete a secure connection to the "
+                               "server", cause=exc) from exc
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError,
+                OSError) as exc:
             raise PairingError(f"Could not reach the server to pair: {exc}",
                                cause=exc) from exc
+
+        # The certificate checks run before anything from the response is
+        # accepted: this is the part an on-path attacker cannot fake.
+        if not peer_der:
+            raise PairingError("The server did not present a TLS certificate")
+        presented = fingerprint_of(peer_der)
+        if target.fingerprint and presented != target.fingerprint.upper():
+            raise PairingError(
+                "The server presented a different certificate than the one it "
+                "advertises. The connection may be intercepted - pairing was "
+                "refused.",
+                details={"advertised": target.fingerprint.upper()})
+
+        try:
+            body = json.loads(raw.decode("utf-8"))
         except (json.JSONDecodeError, ValueError) as exc:
             raise PairingError("The server sent an unreadable pairing response",
                                cause=exc) from exc
-        if not body.get("ok"):
+        if status >= 400 or not body.get("ok"):
             raise PairingError(str(body.get("user_message") or body.get("error")
                                    or "Pairing was refused"))
         data = body.get("data") or {}
+
+        # Cross-check: the response carries the server's own certificate. A
+        # relay that forwards the response while presenting a different
+        # certificate fails this comparison.
+        claimed = self._claimed_server_fingerprint(data)
+        if claimed and claimed != presented:
+            raise PairingError("The pairing response does not match the server's "
+                               "certificate - pairing was refused.")
+
         cert_pem = str(data.get("certificate") or "").encode("utf-8")
         key_pem = str(data.get("private_key") or "").encode("utf-8")
         ca_pem = server_ca_pem or str(data.get("ca_certificate") or "").encode("utf-8")
@@ -191,9 +270,27 @@ class ClinicClient:
             raise PairingError("The server did not return a certificate")
         self.store_client_identity(cert_pem, key_pem, ca_pem)
         self.select(target)
+        # Pin the certificate that was verified in the handshake, not merely
+        # the beacon's claim (equal at this point - we just enforced it).
+        self.pinned_fingerprint = presented
         self._save_identity(target)
-        _LOG.info("paired with %s (%s)", target.label, self.pinned_fingerprint[:23])
-        return self.pinned_fingerprint
+        _LOG.info("paired with %s (%s)", target.label, presented[:23])
+        return presented
+
+    @staticmethod
+    def _claimed_server_fingerprint(data: dict[str, Any]) -> str:
+        """Fingerprint of the server certificate the pairing response carries."""
+        cert_pem = str(data.get("server_certificate") or "")
+        if cert_pem:
+            try:
+                from cryptography import x509
+
+                return fingerprint_of(
+                    x509.load_pem_x509_certificate(cert_pem.encode("utf-8")))
+            except Exception as exc:  # noqa: BLE001 - fall back to the string form
+                _LOG.warning("pairing response carried an unreadable server "
+                             "certificate: %s", exc)
+        return str(data.get("server_fingerprint") or "").upper()
 
     # ------------------------------------------------------------------
     def _context(self) -> ssl.SSLContext:
@@ -231,14 +328,16 @@ class ClinicClient:
         while attempt <= max(0, retries):
             started = time.perf_counter()
             try:
-                with urllib.request.urlopen(
-                        urllib.request.Request(
-                            url, data=body, method="POST",
-                            headers={"Content-Type": "application/json"}),
-                        timeout=self.timeout, context=self._context()) as response:
-                    raw = response.read()
+                status, raw, peer_der = _https_post(url, body,
+                                                    context=self._context(),
+                                                    timeout=self.timeout)
                 elapsed = (time.perf_counter() - started) * 1000
-                self._verify_fingerprint()
+                self._verify_fingerprint(peer_der)
+                if status >= 400:
+                    raise NetworkError(
+                        f"the server returned HTTP {status}",
+                        user_message="The clinic server rejected the connection. "
+                                     "Ask the administrator to check the server.")
                 message = protocol.decode(raw)
                 self.stats.calls += 1
                 self.stats.last_latency_ms = elapsed
@@ -268,7 +367,8 @@ class ClinicClient:
                                  "workstation paired with. Do not continue - contact "
                                  "the administrator.",
                     cause=exc) from exc
-            except (urllib.error.URLError, TimeoutError, OSError, ValueError) as exc:
+            except (urllib.error.URLError, http.client.HTTPException, TimeoutError,
+                    OSError, ValueError) as exc:
                 last_error = exc
                 attempt += 1
                 self.stats.retries += 1
@@ -283,14 +383,26 @@ class ClinicClient:
                          "connection and that the server PC is switched on.",
             cause=last_error)
 
-    def _verify_fingerprint(self) -> None:
-        """Certificate pinning: refuse a different certificate with a valid chain."""
-        if not self.pinned_fingerprint:
-            return
-        # ``ssl`` exposes the peer certificate only on a live socket; the CA trust
-        # store plus the pinned value recorded at pairing time is our check.
-        # The pinned value is compared whenever the handshake material is available.
-        return
+    def _verify_fingerprint(self, peer_der: bytes | None = None) -> str:
+        """Certificate pinning: refuse a certificate different from the pinned one.
+
+        The CA-chain check is necessary but not sufficient - any certificate
+        from the clinic CA (or a rogue CA the OS store trusts) would still
+        validate. The pin recorded at pairing time closes that: the server
+        must present the exact certificate this workstation paired with.
+
+        Returns the presented certificate's fingerprint ("" if unknown).
+        """
+        if not peer_der:
+            return ""
+        presented = fingerprint_of(peer_der)
+        if self.pinned_fingerprint and presented != self.pinned_fingerprint:
+            raise NetworkError(
+                "the server presented a certificate different from the pinned one",
+                user_message="The server's certificate does not match the one this "
+                             "workstation paired with. Do not continue - contact "
+                             "the administrator.")
+        return presented
 
     def ping(self) -> dict[str, Any]:
         result = self.call("ping")
@@ -302,12 +414,18 @@ class ClinicClient:
             return {"ok": False, "state": self.state}
         url = f"https://{target.address or target.hostname}:{target.port}/health"
         try:
-            with urllib.request.urlopen(
-                    url, timeout=4.0, context=self._context()) as response:
-                data = json.loads(response.read().decode("utf-8"))
+            status, raw, peer_der = _https_request("GET", url, None,
+                                                   context=self._context(),
+                                                   timeout=4.0)
+            self._verify_fingerprint(peer_der)
+            data = json.loads(raw.decode("utf-8"))
             data["state"] = self.state
+            if status >= 400:
+                data["ok"] = False
             return data
-        except (urllib.error.URLError, OSError, json.JSONDecodeError, ValueError) as exc:
+        except (NetworkError, urllib.error.URLError, http.client.HTTPException,
+                ssl.SSLError, TimeoutError, OSError, json.JSONDecodeError,
+                ValueError) as exc:
             self.state = ConnectionState.ERROR
             self.stats.last_error = str(exc)
             return {"ok": False, "state": self.state, "error": str(exc)}

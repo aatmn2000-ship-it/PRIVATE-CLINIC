@@ -214,6 +214,10 @@ class _Handler(BaseHTTPRequestHandler):
 
             ca_pem = ca_cert.public_bytes(Encoding.PEM)
 
+        # The workstation cross-checks this against the certificate it saw in
+        # the handshake: a relay presenting a different certificate fails it.
+        server_cert_pem = owner.cert_store.server_certificate_pem or b""
+
         payload = json.dumps({
             "ok": True,
             "data": {
@@ -222,6 +226,7 @@ class _Handler(BaseHTTPRequestHandler):
                 "ca_certificate": ca_pem.decode("utf-8"),
                 "fingerprint": fingerprint,
                 "server_fingerprint": owner.fingerprint,
+                "server_certificate": server_cert_pem.decode("utf-8"),
             },
         }).encode("utf-8")
         owner.stats.bytes_out += len(payload)
