@@ -31,7 +31,7 @@ jobs:
           pip install "./tools/warden[scanners]"
           warden doctor
 
-      - name: Scan (project config: warden.toml)
+      - name: "Scan (project config: warden.toml)"
         # Optional LLM: set WARDEN_API_KEY / WARDEN_BASE_URL / WARDEN_MODEL in
         # repo secrets/vars to get model-written explanations + review.
         # Without a key the offline heuristic engine is used (still scored).
