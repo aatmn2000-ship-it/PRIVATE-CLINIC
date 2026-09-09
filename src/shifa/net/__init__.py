@@ -17,9 +17,17 @@ Transport
 
 Pairing
     The server displays a short numeric code. The operator types it on the
-    workstation; the server then issues a client certificate bound to that
-    workstation and the client pins the server certificate fingerprint it saw
-    in the beacon. Nothing is trusted implicitly.
+    workstation. Before anything in the pairing response is accepted, the
+    client verifies that the TLS certificate the server actually presents is
+    the one its beacon advertised, and cross-checks it against the certificate
+    the response itself carries; only then is the verified fingerprint pinned
+    and the client certificate accepted. The remaining trust step (comparing
+    the fingerprint with what the server screen shows) is the operator's.
+
+Pinning
+    Every call afterwards re-verifies the presented certificate against the
+    pinned fingerprint, so a machine presenting a different certificate -
+    even a valid one from the clinic CA - is refused.
 """
 
 from __future__ import annotations

@@ -336,6 +336,19 @@ class CertStore:
             self.ensure_server_cert()
         return fingerprint_of(self._server_cert) if self._server_cert else ""
 
+    @property
+    def server_certificate_pem(self) -> bytes | None:
+        """The server certificate in PEM form (None if not created yet).
+
+        Sent to workstations in the pairing response so each one can confirm
+        the certificate it just saw in the TLS handshake is the genuine one.
+        """
+        if self._server_cert is None:
+            self.ensure_server_cert()
+        if self._server_cert is None:
+            return None
+        return self._server_cert.public_bytes(serialization.Encoding.PEM)
+
 
 def _describe_cert(cert: x509.Certificate) -> dict[str, object]:
     info = CertInfo(

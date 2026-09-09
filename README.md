@@ -270,6 +270,16 @@ alone on a single machine.
 - **Mutual TLS.** Connections require a client certificate issued by the
   clinic's own CA, with certificate pinning. An unknown machine on the network
   cannot talk to the server.
+- **Certificate pinning, enforced on every call.** At pairing, the workstation
+  verifies that the TLS certificate the server *presents* is the one its
+  beacon *advertised*, and cross-checks it against the certificate the pairing
+  response carries; only then is the verified fingerprint pinned and stored.
+  Every subsequent call re-verifies the presented certificate against that
+  pin, so a machine that appears later with a different (even CA-valid)
+  certificate is refused outright. The final operator step — comparing the
+  beacon's fingerprint with the number shown on the server screen — remains
+  the human safeguard; the client can detect any mismatch from that moment
+  on.
 - **Transport.** JSON messages over the application port (8770), with a size cap
   and per-IP rate limiting.
 - **Works standalone.** With `--offline`, or simply with no other machines

@@ -1,0 +1,232 @@
+# ---------------------------------------------------------------------------
+# Warden OSS rule pack (semgrep)
+#
+# A small, curated, OFFLINE rule set: high-signal security patterns with low
+# false-positive noise. It ships inside the warden package so scans work with
+# no network access and no telemetry (no `--config auto` registry fetch).
+#
+# Override with WARDEN_SEMGREP_CONFIG (e.g. "auto" or a path) when you want
+# a larger rule set and network access.
+# ---------------------------------------------------------------------------
+rules:
+  # -- Python --------------------------------------------------------------
+  - id: warden-py-command-injection
+    patterns:
+      - pattern-either:
+          - pattern: subprocess.$F($ARGS, shell=True)
+          - pattern: subprocess.$F($ARGS, ..., shell=True, ...)
+      - pattern-not: subprocess.$F($ARGS, shell=False)
+    message: >
+      subprocess call with shell=True: attacker-influenced data in $ARGS can
+      become arbitrary shell commands (command injection).
+    severity: ERROR
+    languages: [python]
+    metadata:
+      cwe: ["CWE-078: OS Command Injection"]
+      owasp: ["A03:2021 Injection"]
+      references:
+        - https://owasp.org/www-community/attacks/Command_Injection
+      title: Shell subprocess call
+
+  - id: warden-py-os-system
+    pattern-either:
+      - pattern: os.system($CMD)
+      - pattern: os.popen($CMD)
+    message: >
+      os.system()/os.popen() run a command through the system shell; if any
+      part of $CMD is attacker-influenced this is command injection. Use
+      subprocess with an argv list instead.
+    severity: ERROR
+    languages: [python]
+    metadata:
+      cwe: ["CWE-078: OS Command Injection"]
+      owasp: ["A03:2021 Injection"]
+      title: Shell execution via os.system
+
+  - id: warden-py-sql-injection
+    message: >
+      SQL statement built by string interpolation - classic SQL injection.
+      Use parameterized queries (? placeholders) instead. Note: f-strings that
+      only interpolate identifiers while passing all values via ? placeholders
+      are NOT flagged.
+    severity: ERROR
+    languages: [python]
+    pattern-either:
+      - patterns:
+          - pattern-either:
+              - pattern: $CUR.execute(f"$SQL")
+              - pattern: $CUR.executemany(f"$SQL")
+          # An f-string that carries ? placeholders is the safe pattern
+          # (dynamic identifiers, parameterized values) - only flag f-strings
+          # with no placeholders at all.
+          - metavariable-regex:
+              metavariable: $SQL
+              regex: ^(?!.*\?).*$
+      - pattern: $CUR.execute("$SQL" % $ARGS)
+      - pattern: $CUR.executemany("$SQL" % $ARGS)
+      - pattern: $CUR.execute("$SQL".format($ARGS))
+      - pattern: $CUR.executemany("$SQL".format($ARGS))
+    metadata:
+      cwe: ["CWE-089: SQL Injection"]
+      owasp: ["A03:2021 Injection"]
+      references:
+        - https://owasp.org/www-community/attacks/SQL_Injection
+      title: SQL built from strings
+
+  - id: warden-py-eval-exec
+    pattern-either:
+      - pattern: eval($X)
+      - pattern: exec($X)
+    message: >
+      eval()/exec() executes dynamic code; if $X is ever attacker-influenced
+      this is remote code execution.
+    severity: ERROR
+    languages: [python]
+    metadata:
+      cwe: ["CWE-094: Code Injection"]
+      owasp: ["A03:2021 Injection"]
+      title: Dynamic code execution
+
+  - id: warden-py-unsafe-deserialization
+    pattern-either:
+      - pattern: pickle.loads($X)
+      - pattern: pickle.load($F)
+      - pattern: yaml.load($X)
+      - pattern: marshal.loads($X)
+    message: >
+      Deserializing untrusted data with pickle/yaml.load/marshal can execute
+      arbitrary code. Use JSON or yaml.safe_load.
+    severity: ERROR
+    languages: [python]
+    metadata:
+      cwe: ["CWE-502: Deserialization of Untrusted Data"]
+      owasp: ["A08:2021 Software and Data Integrity Failures"]
+      title: Unsafe deserialization
+
+  - id: warden-py-flask-debug
+    pattern: $APP.run(..., debug=True, ...)
+    message: >
+      Debug mode exposes the Werkzeug interactive debugger, which allows
+      arbitrary code execution on the server. Never enable in production.
+    severity: ERROR
+    languages: [python]
+    metadata:
+      cwe: ["CWE-489: Active Debug Code"]
+      title: Debug mode enabled
+
+  - id: warden-py-tls-verify-disabled
+    patterns:
+      - pattern-either:
+          - pattern: requests.$F($URL, ..., verify=False, ...)
+          - pattern: $S.$M($URL, ..., verify=False, ...)
+      - pattern-not: requests.get("http://localhost")
+    message: >
+      Certificate verification disabled (verify=False) - enables TLS
+      man-in-the-middle attacks on the request.
+    severity: WARNING
+    languages: [python]
+    metadata:
+      cwe: ["CWE-295: Improper Certificate Validation"]
+      owasp: ["A02:2021 Cryptographic Failures"]
+      title: TLS verification disabled
+
+  - id: warden-py-bind-all-interfaces
+    pattern-either:
+      - pattern: $S.bind(("0.0.0.0", $PORT))
+      - pattern: $S.bind(('0.0.0.0', $PORT))
+      - pattern: $APP.run(host="0.0.0.0")
+      - pattern: $APP.run(host='0.0.0.0')
+    message: >
+      Service bound to all network interfaces. Intentional for LAN servers,
+      but confirm the service has authentication before exposing it.
+    severity: WARNING
+    languages: [python]
+    metadata:
+      cwe: ["CWE-668: Exposure of Resource to Incorrect Sphere"]
+      title: Bound to 0.0.0.0
+
+  - id: warden-py-hardcoded-credential
+    patterns:
+      - pattern: $VAR = "$SECRET"
+      - pattern: $VAR = '$SECRET'
+      - metavariable-regex:
+          metavariable: $VAR
+          regex: (?i).*(password|passwd|pwd|secret|api_?key|apikey|token|credential|private_?key).*
+    message: >
+      A credential-shaped variable is assigned a hardcoded string literal.
+      Move it to an environment variable / OS keyring and rotate the value.
+    severity: WARNING
+    languages: [python]
+    metadata:
+      cwe: ["CWE-798: Use of Hard-coded Credentials"]
+      owasp: ["A02:2021 Cryptographic Failures"]
+      title: Hardcoded credential
+
+  - id: warden-py-weak-hash
+    pattern-either:
+      - pattern: hashlib.md5(...)
+      - pattern: hashlib.sha1(...)
+    message: >
+      MD5/SHA-1 are broken for security purposes (collisions). Use SHA-256+
+      or a KDF (bcrypt/scrypt/argon2) for anything security-relevant.
+    severity: WARNING
+    languages: [python]
+    metadata:
+      cwe: ["CWE-327: Use of a Broken or Risky Cryptographic Algorithm"]
+      title: Weak hash algorithm
+
+  - id: warden-py-nondeterministic-random
+    pattern-either:
+      - pattern: random.choice(...)
+      - pattern: random.randint(...)
+      - pattern: random.random()
+      - pattern: random.shuffle(...)
+      - pattern: random.uniform(...)
+    message: >
+      The `random` module is not cryptographically secure. Use `secrets`
+      for tokens, nonces, IDs or anything an attacker could predict.
+    severity: WARNING
+    languages: [python]
+    metadata:
+      cwe: ["CWE-330: Use of Insufficiently Random Values"]
+      title: Non-cryptographic randomness
+
+  - id: warden-py-hardcoded-tmp-path
+    pattern-either:
+      - pattern: open("/tmp/$X")
+      - pattern: open('/tmp/$X')
+    message: >
+      Hardcoded /tmp path is predictable and world-writable - a symlink or
+      pre-creation attack vector. Use tempfile.mkdtemp().
+    severity: WARNING
+    languages: [python]
+    metadata:
+      cwe: ["CWE-377: Insecure Temporary File"]
+      title: Hardcoded /tmp path
+
+  # -- JavaScript / TypeScript --------------------------------------------
+  - id: warden-js-eval
+    pattern: eval($X)
+    message: >
+      eval() executes dynamic code; attacker-influenced input here is
+      code execution.
+    severity: ERROR
+    languages: [javascript, typescript]
+    metadata:
+      cwe: ["CWE-094: Code Injection"]
+      title: Dynamic code execution (eval)
+
+  - id: warden-js-shell-exec
+    patterns:
+      - pattern: $C.exec($CMD)
+      - metavariable-regex:
+          metavariable: $CMD
+          regex: .*`.*
+    message: >
+      child_process.exec with a template literal interpolates the value into
+      a shell - command injection if any part is user-controlled.
+    severity: ERROR
+    languages: [javascript, typescript]
+    metadata:
+      cwe: ["CWE-078: OS Command Injection"]
+      title: Shell exec with interpolated command

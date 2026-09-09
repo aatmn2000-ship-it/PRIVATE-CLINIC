@@ -12,6 +12,8 @@ loopback, so the suite stays green in restricted environments.
 
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from shifa.core.exceptions import NetworkError
@@ -208,3 +210,95 @@ def test_an_unreachable_server_raises_a_network_error_not_a_crash(tmp_path):
     with pytest.raises(NetworkError):
         client.ping()
     assert client.stats.failures >= 1
+
+# ---------------------------------------------------------------------------
+# certificate pinning (the workstation must refuse a different server cert)
+# ---------------------------------------------------------------------------
+
+
+def _start_server(clinic, tmp_path, tag):
+    from shifa.net.identity import CertStore
+
+    store = CertStore(tmp_path / f"tls-{tag}")
+    instance = ClinicServer(clinic.context, store, host="127.0.0.1", port=0,
+                            clinic_name="Shifa Clinic", require_client_cert=False)
+    if not instance.start(advertise=False):
+        pytest.skip("could not bind a loopback port in this environment")
+    return instance
+
+
+def test_pairing_pins_the_certificate_that_was_presented(tmp_path, tls_server):
+    """The pin must be the handshake-verified certificate, and it must be saved."""
+    ticket = tls_server.create_pairing_ticket(machine_id="ws-pin")
+    client = ClinicClient(tmp_path / "certs", require_server_cert=False)
+    fingerprint = client.pair(ticket.code, _advert_for(tls_server))
+    assert fingerprint == tls_server.fingerprint
+    assert client.pinned_fingerprint == tls_server.fingerprint
+    saved = json.loads(client.identity_path.read_text())
+    assert saved["fingerprint"] == tls_server.fingerprint
+    client.disconnect()
+
+
+def test_pairing_refuses_a_server_that_misrepresents_its_certificate(tmp_path,
+                                                                     tls_server):
+    """Presented != advertised must abort pairing, and leave no identity.
+
+    This is the check an on-path attacker who terminates TLS with their own
+    certificate cannot fake: the certificate on the wire must be the one the
+    beacon claimed.
+    """
+    from dataclasses import replace
+
+    from shifa.core.exceptions import PairingError
+
+    ticket = tls_server.create_pairing_ticket(machine_id="ws-misrep")
+    forged = replace(_advert_for(tls_server), fingerprint="00" * 64)
+    client = ClinicClient(tmp_path / "certs", require_server_cert=False)
+    with pytest.raises(PairingError, match="certificate"):
+        client.pair(ticket.code, forged)
+    assert client.has_identity() is False
+
+    # The code did reach the wire, so it must be gone: a second workstation
+    # cannot redeem it either.
+    second = ClinicClient(tmp_path / "certs-2", require_server_cert=False)
+    with pytest.raises(PairingError):
+        second.pair(ticket.code, _advert_for(tls_server))
+
+
+def test_call_refuses_a_certificate_different_from_the_pin(tmp_path, clinic):
+    """Pinning is enforced on live calls even with CA verification disabled.
+
+    A certificate from the same network (or any chain the OS would accept)
+    must not matter: the server must present the exact certificate this
+    workstation paired with.
+    """
+    server_a = _start_server(clinic, tmp_path, "a")
+    server_b = _start_server(clinic, tmp_path, "b")
+    try:
+        assert server_a.fingerprint != server_b.fingerprint, \
+            "two fresh CAs must produce different fingerprints"
+
+        ticket = server_a.create_pairing_ticket(machine_id="ws-pincheck")
+        client = ClinicClient(tmp_path / "certs", require_server_cert=False)
+        client.pair(ticket.code, _advert_for(server_a))
+        assert client.ping(), "a call to the paired server must succeed"
+
+        # Now the workstation talks to a different endpoint: its certificate
+        # is perfectly valid, but it is not the pinned one. The assignment
+        # goes straight to client.server - NOT select() - because select() is
+        # the deliberate "pair with a new server" path (which would re-pin),
+        # whereas this models an already-paired workstation being pointed at
+        # a different endpoint. The client identity is dropped (and the
+        # cached context rebuilt) so the impostor accepts the handshake,
+        # leaving the PIN as the only thing that can catch it - which is
+        # exactly the property under test.
+        client.server = _advert_for(server_b)
+        client.client_cert_path.unlink()
+        client.client_key_path.unlink()
+        client._ssl = None
+        with pytest.raises(NetworkError, match="certificate"):
+            client.ping()
+        assert client.stats.failures >= 1
+    finally:
+        server_a.stop()
+        server_b.stop()

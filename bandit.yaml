@@ -1,0 +1,29 @@
+# ---------------------------------------------------------------------------
+# Bandit configuration - Shifa Clinic Suite
+#
+# Read by BOTH Warden (`warden scan .`) and scripts/audit.py (project audit),
+# so security reports and the audit stay consistent.
+#
+# Each skip below is a project-policy decision with its justification - if a
+# future change invalidates the reason, remove the skip and re-review.
+# ---------------------------------------------------------------------------
+
+skips:
+  # assert() is this codebase's invariant-check style (see the ruff S101
+  # policy in pyproject.toml). ~1,000 B101 hits were burying the real signal
+  # in security reports; asserts here validate data invariants, not security
+  # boundaries (auth/permissions are explicit checks in the service layer).
+  - B101
+
+  # The LAN server binds to all interfaces BY DESIGN (one server, several
+  # workstations); every workstation authenticates with mutual TLS - see
+  # README "Networking and auto-discovery". discovery.py's
+  # inet_aton("0.0.0.0") is IGMP multicast membership, not a listen socket.
+  - B104
+
+  # All SQL values pass through ? placeholders; f-strings only build
+  # identifiers via the _ident() sanitizer (core/database.py). B608 cannot
+  # see the sanitizer and flagged every parameterized call. Inline f-string
+  # SQL with interpolated VALUES is still caught by Warden's semgrep rule
+  # `warden-py-sql-injection`.
+  - B608
