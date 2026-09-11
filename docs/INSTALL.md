@@ -11,16 +11,17 @@ the database and the encryption key, stays on your own machine.
 ## Contents
 
 1. [What you need](#what-you-need)
-2. [Option A — Run the packaged build](#option-a--run-the-packaged-build-recommended-for-the-clinic)
-3. [Option B — Install from source](#option-b--install-from-source)
-4. [Option C — Install from a wheel](#option-c--install-from-a-wheel)
-5. [First launch: create the owner account](#first-launch-create-the-owner-account)
-6. [Where your data is stored](#where-your-data-is-stored)
-7. [Setting up a LAN (server + workstations)](#setting-up-a-lan-server--workstations)
-8. [Command-line options](#command-line-options)
-9. [Configuration](#configuration)
-10. [Uninstalling](#uninstalling)
-11. [Installation problems](#installation-problems)
+2. [Option A — One-file offline installer (recommended)](#option-a--one-file-offline-installer-recommended)
+3. [Option B — Run the packaged build](#option-b--run-the-packaged-build)
+4. [Option C — Install from source](#option-c--install-from-source)
+5. [Option D — Install from a wheel](#option-d--install-from-a-wheel)
+6. [First launch: create the owner account](#first-launch-create-the-owner-account)
+7. [Where your data is stored](#where-your-data-is-stored)
+8. [Setting up a LAN (server + workstations)](#setting-up-a-lan-server--workstations)
+9. [Command-line options](#command-line-options)
+10. [Configuration](#configuration)
+11. [Uninstalling](#uninstalling)
+12. [Installation problems](#installation-problems)
 
 ---
 
@@ -31,14 +32,14 @@ the database and the encryption key, stays on your own machine.
 | Operating system | Windows 10/11 (64-bit) | Linux and macOS also work |
 | RAM | 4 GB | 8 GB if several staff use one PC |
 | Disk | 2 GB free | plus room for backups |
-| Python | 3.11 or newer | **only** for Options B and C |
+| Python | 3.11 or newer | **only** for Options C and D |
 | Network | none | required only for LAN auto-discovery |
 
-Python is **not** required if you use the packaged build (Option A) — it ships
-with its own runtime.
+Python is **not** required if you use the offline installer (Option A) or the
+packaged build (Option B) — they ship with their own runtime.
 
 The application has three runtime dependencies, installed automatically by
-Options B and C:
+Options C and D:
 
 - `PySide6-Essentials >= 6.6` — the Qt 6 interface
 - `cryptography >= 41.0` — encryption of data and backups
@@ -46,10 +47,52 @@ Options B and C:
 
 ---
 
-## Option A — Run the packaged build (recommended for the clinic)
+## Option A — One-file offline installer (recommended)
 
-This is what you should deploy to the reception and consulting-room PCs. It is
-a self-contained folder: no Python, no installer, nothing to configure.
+This is the simplest and safest way to set up the clinic PCs. Everything is
+inside a single file — **no internet, no Python, no administrator rights**
+are needed on the laptop.
+
+1. Copy **`ShifaClinicSuite-<version>-Offline-Setup.exe`** (from the
+   `release/` folder of the build) to the laptop — USB stick, network
+   share, anything.
+2. Double-click it, confirm the prompt, and wait for "installed
+   successfully".
+3. The app appears on the Desktop and in the Start Menu. Choose *Launch
+   now* or start it later from the shortcut.
+
+What it does:
+
+- installs the program to `%LOCALAPPDATA%\Programs\Shifa Clinic Suite`
+  (per-user, no admin prompt);
+- creates Desktop and Start Menu shortcuts, plus an uninstaller;
+- registers the app in Windows *Settings → Apps*;
+- if run as administrator, adds firewall rules for the LAN features
+  (TCP 8770 / UDP 8771) — otherwise Windows asks the first time the LAN
+  server starts (choose **Allow** on *Private networks*).
+
+> **SmartScreen note:** the installer is not code-signed, so Windows may
+> show *"Windows protected your PC"*. Choose **More info → Run anyway**.
+> This is expected for private clinic software that is not distributed
+> through the Windows store.
+
+A **portable** variant, `ShifaClinicSuite-<version>-Portable.zip`, is also
+produced: unzip it anywhere (even a USB stick) and run
+`ShifaClinicSuite.exe` inside — no installation at all.
+
+Upgrading: run the new installer over the old one and choose *Repair /
+upgrade*. Patient data is never touched.
+
+Building these files is documented in
+[`packaging/windows/README.md`](../packaging/windows/README.md).
+
+---
+
+## Option B — Run the packaged build
+
+This is an alternative deployment for reception and consulting-room PCs. It is
+a self-contained folder: no Python, no installer, nothing to configure — but
+it must be built on a Windows machine (see the note below).
 
 1. Copy the folder **`Shifa Clinic Suite`** to the PC — for example to
    `C:\Program Files\Shifa Clinic Suite`.
@@ -75,11 +118,13 @@ pyinstaller packaging/shifa.spec --noconfirm
 
 The result appears in `dist/Shifa Clinic Suite/`. Copy that folder to the
 clinic PCs. Build on the same operating system you intend to run it on —
-PyInstaller cannot cross-build a Windows executable from Linux.
+PyInstaller cannot cross-build a Windows executable from Linux. If you do
+not have a Windows build machine, use **Option A**, which is built entirely
+on Linux.
 
 ---
 
-## Option B — Install from source
+## Option C — Install from source
 
 Useful for development, or if you prefer an editable install.
 
@@ -125,7 +170,7 @@ Windows and macOS need nothing extra — the Qt libraries come with PySide6.
 
 ---
 
-## Option C — Install from a wheel
+## Option D — Install from a wheel
 
 Build a wheel on one machine and install it on others without Git:
 
@@ -338,9 +383,11 @@ The settings most worth knowing:
 
 Two independent parts:
 
-**The program.** Delete the `Shifa Clinic Suite` folder (Option A), or
-`pip uninstall shifa-clinic-suite` (Options B and C). For an editable install,
-delete the source folder as well.
+**The program.** Use *Start Menu → Shifa Clinic Suite → Uninstall* (or
+Windows Settings → Apps) for the offline installer (Option A); delete the
+`Shifa Clinic Suite` folder for the packaged build (Option B); or
+`pip uninstall shifa-clinic-suite` (Options C and D). For an editable
+install, delete the source folder as well.
 
 **Your data.** Uninstalling does *not* delete the data folder — that is
 deliberate, so a reinstall or upgrade keeps your clinic's records. To remove
