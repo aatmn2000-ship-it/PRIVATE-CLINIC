@@ -51,7 +51,14 @@ Copying the data folder *is* the backup.
 
 ## Install
 
-Requires **Python 3.11+**.
+**Deploying to clinic laptops?** Use the one-file offline installer —
+`release/ShifaClinicSuite-<version>-Offline-Setup.exe` — which bundles
+Python, Qt and every dependency: no internet, no Python and no admin
+rights are needed on the target machine. See
+[docs/INSTALL.md](docs/INSTALL.md) (Option A) and
+[packaging/windows/README.md](packaging/windows/README.md).
+
+For development, requires **Python 3.11+**.
 
 ```bash
 git clone <this repository>

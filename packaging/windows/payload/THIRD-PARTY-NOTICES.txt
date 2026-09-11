@@ -1,0 +1,60 @@
+THIRD-PARTY SOFTWARE NOTICES
+============================
+
+Shifa Clinic Suite bundles copies of the following open-source software
+inside its runtime\ and site-packages\ folders. Full license texts are in
+the LICENSES folder next to this file (collected unmodified from the
+upstream distributions); where a text is not included locally, the URL
+below is authoritative.
+
+1. Python 3.11.9 (the embeddable distribution, in runtime\)
+   ------------------------------------------------------------------
+   Python Software Foundation License Version 2 (PSF-2.0).
+   Full text: LICENSES\PYTHON-LICENSE.txt
+   Source:    https://www.python.org/downloads/source/
+
+2. Qt / PySide6 6.11 (Qt6*.dll, PySide6, in site-packages\)
+   ------------------------------------------------------------------
+   Qt for Python (PySide6 and shiboken6) is distributed under the
+   GNU Lesser General Public License, version 3 (LGPLv3).
+   Full text: LICENSES\PYSIDE6-LICENSE.txt (if absent, see
+              https://www.gnu.org/licenses/lgpl-3.0.txt)
+   The source code of the exact PySide6 6.11.2 build used here can be
+   obtained from: https://code.qt.io/cgit/pyside/pyside-setup.git/
+   (tag 6.11.2). Qt itself: https://www.qt.io/
+   Qt is Copyright (c) The Qt Company Ltd. and other contributors.
+
+3. cryptography 50.x (site-packages\cryptography)
+   ------------------------------------------------------------------
+   Dual-licensed under the Apache License, Version 2.0 and the BSD
+   3-Clause License. Full texts in LICENSES\.
+   Source: https://github.com/pyca/cryptography
+   Contains code from the Rust project and OpenSSL authors.
+
+4. cffi 2.x and pycparser 3.x
+   ------------------------------------------------------------------
+   cffi: MIT License. pycparser: BSD 3-Clause License.
+   Full texts in LICENSES\.
+   Source: https://github.com/python-cffi/cffi,
+           https://github.com/eliben/pycparser
+
+5. psutil 7.x (site-packages\psutil)
+   ------------------------------------------------------------------
+   BSD 3-Clause License. Full text in LICENSES\.
+   Source: https://github.com/giampaolo/psutil
+
+6. tzdata 2026.x (site-packages\tzdata)
+   ------------------------------------------------------------------
+   Apache License 2.0. Full text in LICENSES\.
+   Source: https://github.com/python/tzdata
+   Time zone data is derived from IANA databases (public domain).
+
+7. Microsoft Visual C++ runtime (msvcp140*.dll, vcruntime140*.dll)
+   ------------------------------------------------------------------
+   Redistribution permitted under the Microsoft Software License Terms
+   for Visual Studio; these files are shipped unmodified as distributed
+   by the Qt for Python project wheels.
+
+All of the above are used and redistributed unmodified. Shifa Clinic
+Suite itself is proprietary software of the clinic named on the cover
+of this folder.
